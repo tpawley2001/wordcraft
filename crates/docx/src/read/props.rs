@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use wordcraft_doc::para::cap_alt;
 use wordcraft_doc::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, CombineBrackets, EastAsianLayout, HeightRule, Highlight, LineSpacing, NumRef,
-    ParaProps, ParagraphTextDirection, Rgb, RowProps, Shade, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextAlignment,
+    Align, Border, BorderStyle, Borders, CellDiagonals, CellProps, CharProps, CombineBrackets, EastAsianLayout, HeightRule, Highlight, LineSpacing,
+    NumRef, ParaProps, ParagraphTextDirection, Rgb, RowProps, Shade, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextAlignment,
     TextColor, TextDirection, ThemeFont, Underline, VAlign, VMerge, VertAlign,
 };
 use wordcraft_doc::section::{
@@ -772,6 +772,20 @@ impl PropCtx {
         self.borders_or(e, 0.0)
     }
 
+    /// A `w:tcBorders`'s diagonals (`w:tl2br`, `w:tr2bl`, ECMA-376 §17.4.74 and §17.4.80), which
+    /// only a cell has; a side without `w:sz` is width 0, as in [`PropCtx::table_borders`].
+    pub fn cell_diagonals(&self, e: &El) -> CellDiagonals {
+        let mut d = CellDiagonals::default();
+        for k in e.els() {
+            match k.local() {
+                "tl2br" => d.tl2br = Some(self.border_or(k, 0.0)),
+                "tr2bl" => d.tr2bl = Some(self.border_or(k, 0.0)),
+                _ => {}
+            }
+        }
+        d
+    }
+
     /// `w:pBdr`, `w:pgBorders` (sides without `w:sz` are width 0, [`PropCtx::text_border`]).
     pub fn text_borders(&self, e: &El) -> Borders {
         self.borders_or(e, 0.0)
@@ -982,7 +996,10 @@ pub fn tcpr(pc: &PropCtx, e: &El) -> (CellProps, bool) {
             "w:gridSpan" => c.span = k.attr("w:val").and_then(u32_of).unwrap_or(1).clamp(1, 63),
             "w:hMerge" => hcont = k.attr("w:val") != Some("restart"),
             "w:vMerge" => c.vmerge = if k.attr("w:val") == Some("restart") { VMerge::Restart } else { VMerge::Continue },
-            "w:tcBorders" => c.borders = Some(pc.table_borders(k)),
+            "w:tcBorders" => {
+                c.borders = Some(pc.table_borders(k));
+                c.diagonals = pc.cell_diagonals(k);
+            }
             "w:shd" => {
                 c.shading = pc.shd_fill(k);
                 c.shading_auto = PropCtx::shd_off(k, c.shading) == Some(FillOff::Auto);

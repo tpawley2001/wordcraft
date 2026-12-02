@@ -1058,6 +1058,8 @@ pub(super) struct CellDef {
     /// The borders the cell names (`\clbrdrt` … `\clbrdrr`, each with its line style, `\brdrw`
     /// width and `\brdrcf` colour).
     pub(super) borders: wordcraft_doc::props::Borders,
+    /// Its diagonals (`\cldglu`, `\cldgll`, with the same border words).
+    pub(super) diagonals: wordcraft_doc::props::CellDiagonals,
     pub(super) valign: Option<VAlign>,
     /// Turned text (`\cltxtbrl`, `\cltxbtlr`…).
     pub(super) direction: wordcraft_doc::props::TextDirection,

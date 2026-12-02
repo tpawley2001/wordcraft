@@ -372,6 +372,11 @@ impl Reader {
                 self.page_side = None;
                 self.cell_side = w.chars().last();
             }
+            // The cell's diagonals: upper-left to lower-right, and lower-left to upper-right.
+            "cldglu" | "cldgll" => {
+                self.page_side = None;
+                self.cell_side = Some(if w == "cldglu" { '\\' } else { '/' });
+            }
             "brdrs" | "brdrth" | "brdrsh" | "brdrdb" | "brdrdot" | "brdrdash" | "brdrdashsm" | "brdrdashd" | "brdrdashdd" | "brdrhair"
             | "brdrtriple" | "brdrthtnsg" | "brdrtnthsg" | "brdrtnthtnsg" | "brdrthtnmg" | "brdrtnthmg" | "brdrtnthtnmg" | "brdrthtnlg"
             | "brdrtnthlg" | "brdrtnthtnlg" | "brdrwavy" | "brdrwavydb" | "brdrnone" | "brdrnil" | "brdrtbl"

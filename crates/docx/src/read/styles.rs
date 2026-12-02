@@ -430,6 +430,10 @@ impl Reader<'_> {
         if !whole.is_empty() {
             t.regions.insert(TablePart::WholeTable, whole);
         }
+        // The diagonals of every cell (a table's borders have no place for them).
+        if let Some(b) = tc.and_then(|p| p.child("w:tcBorders")) {
+            t.diagonals = self.pc.cell_diagonals(b);
+        }
         if let Some(e) = tc.and_then(|p| p.child("w:shd")) {
             t.fill = self.pc.shd_fill(e);
             if let Some(off) = props::PropCtx::shd_off(e, t.fill) {
@@ -447,6 +451,7 @@ impl Reader<'_> {
                 chr: c.child("w:rPr").map(|r| self.pc.rpr(r)).unwrap_or_default(),
                 fill: tc.and_then(|p| p.child("w:shd")).and_then(|e| self.pc.shd_fill(e)),
                 borders: tc.and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.table_borders(b)),
+                diagonals: tc.and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.cell_diagonals(b)).unwrap_or_default(),
                 align: ppr.as_ref().and_then(|p| p.align),
                 v_align: tc.and_then(|p| p.child_val("w:vAlign")).map(v_align_of),
             };

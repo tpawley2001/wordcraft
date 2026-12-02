@@ -32,8 +32,8 @@ pub use para_props::{
     TabAlign, TabLeader, TabStop, TextAlignment, TextFrame,
 };
 pub use table_props::{
-    CellMergeChange, CellPicture, CellProps, HeightRule, MergeState, PictureRepeat, RowProps, TableFloat, TableLook, TableProps, TextDirection,
-    TextVert, VAlign, VMerge, anchor_ooxml, valign_from_anchor,
+    CellDiagonals, CellMergeChange, CellPicture, CellProps, HeightRule, MergeState, PictureRepeat, RowProps, TableFloat, TableLook, TableProps,
+    TextDirection, TextVert, VAlign, VMerge, anchor_ooxml, valign_from_anchor,
 };
 
 #[cfg(test)]

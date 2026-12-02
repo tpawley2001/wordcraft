@@ -13635,6 +13635,110 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
 }
 
 #[test]
+fn vertically_merged_cell_diagonal_is_drawn_once_across_the_span() {
+    crate::test_fonts();
+    use wordcraft_doc::props::{Border, BorderStyle, CellDiagonals, HeightRule, VMerge};
+    let mut d = Document::from_text("");
+    let mut t = Table::new(2, 1, 200.0);
+    t.props.fixed = true;
+    for row in &mut t.rows {
+        row.props.height = Some(40.0);
+        row.props.height_rule = HeightRule::Exact;
+        row.cells[0] = wordcraft_doc::Cell::with_text("merged cell");
+    }
+    let border = Border { style: BorderStyle::Single, width: 1.0, ..Default::default() };
+    t.rows[0].cells[0].props.vmerge = VMerge::Restart;
+    t.rows[0].cells[0].props.diagonals = CellDiagonals { tl2br: Some(border), ..Default::default() };
+    t.rows[1].cells[0].props.vmerge = VMerge::Continue;
+    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+
+    let l = lay(&d);
+    let rules: Vec<_> = l
+        .pages
+        .iter()
+        .flat_map(|page| &page.items)
+        .filter_map(|item| match item {
+            Placed::Rule { x0, y0, x1, y1, .. } if (x0 - x1).abs() > 0.01 && (y0 - y1).abs() > 0.01 => Some((*y0, *y1)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rules.len(), 1, "{rules:?}");
+    let merged = cell_rect(&l, 0, 0, 0).expect("merged cell");
+    assert!(((rules[0].1 - rules[0].0).abs() - merged.h).abs() < 0.01, "{rules:?}, {merged:?}");
+}
+
+#[test]
+fn table_level_diagonal_borders_fill_cells_without_an_override() {
+    // The diagonals a table style gives every cell (its own `w:tcPr/w:tcBorders`): drawn in a
+    // cell without its own, and a cell's own one wins.
+    crate::test_fonts();
+    use wordcraft_doc::props::{Border, BorderStyle, CellDiagonals};
+    use wordcraft_doc::styles::TableStyleParts;
+    let mut d = Document::from_text("");
+    let border = Border { style: BorderStyle::Single, width: 1.0, ..Default::default() };
+    std::sync::Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+        id: "Crossed".into(),
+        name: "Crossed".into(),
+        kind: wordcraft_doc::StyleKind::Table,
+        table: Some(TableStyleParts { diagonals: CellDiagonals { tl2br: Some(border), tr2bl: Some(border) }, ..Default::default() }),
+        ..Default::default()
+    });
+    let mut t = Table::new(1, 2, 200.0);
+    t.props.style = Some("Crossed".into());
+    let thick = Border { width: 3.0, ..border };
+    t.rows[0].cells[1].props.diagonals = CellDiagonals { tl2br: Some(thick), ..Default::default() };
+    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+
+    let diagonals: Vec<f32> = lay(&d)
+        .pages
+        .iter()
+        .flat_map(|page| &page.items)
+        .filter_map(|item| match item {
+            Placed::Rule { x0, y0, x1, y1, border } if (x0 - x1).abs() > 0.01 && (y0 - y1).abs() > 0.01 => Some(border.width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(diagonals.len(), 4, "{diagonals:?}");
+    assert_eq!(diagonals.iter().filter(|w| **w > border.width).count(), 1, "the cell's own diagonal wins: {diagonals:?}");
+}
+
+#[test]
+fn a_split_diagonal_rule_uses_the_intersection_at_the_cut() {
+    crate::test_fonts();
+    use crate::table::{CellPart, RowLayout, split_row};
+    let d = Document::from_text("Line");
+    let l = lay(&d);
+    let Some(Placed::Lines { story, path, para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })).cloned() else {
+        panic!("no line")
+    };
+    let line = |y| Placed::Lines { story, path: path.clone(), para: para.clone(), l0: 0, l1: 1, x: 0.0, y, turn: TextDirection::Horizontal };
+    let border = wordcraft_doc::props::Border { style: wordcraft_doc::props::BorderStyle::Single, width: 1.0, ..Default::default() };
+    let row = RowLayout {
+        edge: 0.0,
+        floor: 0.0,
+        height: 200.0,
+        items: vec![line(0.0), line(150.0), Placed::Rule { x0: 10.0, y0: 0.0, x1: 110.0, y1: 200.0, border }],
+        bottom: 0.0,
+        cells: vec![CellPart { top: 2.0, items: 0..3, end: Some(180.0), align: None, page_top: None }],
+        merges: Vec::new(),
+        turned: Vec::new(),
+    };
+    let (first, rest) = split_row(&row, 100.0).expect("row splits");
+    let diagonal = |r: &RowLayout| {
+        r.items.iter().find_map(|item| match item {
+            Placed::Rule { x0, y0, x1, y1, .. } if (y0 - y1).abs() > 0.01 => Some((*x0, *y0, *x1, *y1)),
+            _ => None,
+        })
+    };
+    let first_rule = diagonal(&first).expect("diagonal above cut");
+    let next_rule = diagonal(&rest).expect("diagonal continues below cut");
+    assert_eq!(first_rule, (10.0, 0.0, 60.0, 100.0));
+    assert_eq!(next_rule.0, 84.0, "the continuation starts where the shifted line reaches y = 0");
+    assert_eq!(next_rule.1, 0.0);
+    assert_eq!(next_rule.2, 110.0);
+}
+
+#[test]
 fn kinsoku_keeps_a_manual_line_break_before_a_closing_bracket() {
     crate::test_fonts();
     // #269: kinsoku forbids a line starting with 」, but a manual line break (Shift+Enter) right

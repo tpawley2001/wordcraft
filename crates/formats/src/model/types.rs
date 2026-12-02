@@ -1154,6 +1154,8 @@ pub struct Cell {
     pub shading: Option<Rgb>,
     /// The cell's own borders (RTF `\clbrdr…`), drawn whatever the table's style.
     pub borders: Option<wordcraft_doc::props::Borders>,
+    /// Its diagonal borders (RTF `\cldglu`, `\cldgll`), for formats that keep them.
+    pub diagonals: wordcraft_doc::props::CellDiagonals,
     pub valign: Option<VAlign>,
     /// The cell's padding (top, left, bottom, right), points, when the source gives it.
     pub margins: Option<[f32; 4]>,
@@ -1207,6 +1209,7 @@ impl Default for Cell {
             header: false,
             shading: None,
             borders: None,
+            diagonals: Default::default(),
             valign: None,
             margins: None,
             own_margins: [None; 4],

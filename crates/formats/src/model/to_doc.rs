@@ -1232,6 +1232,7 @@ impl<'a> Builder<'a> {
                     vmerge,
                     shading: c.shading,
                     borders: c.borders,
+                    diagonals: c.diagonals,
                     margins,
                     partial_margins,
                     no_wrap: c.no_wrap,

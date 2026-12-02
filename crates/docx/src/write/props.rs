@@ -1,8 +1,8 @@
 //! Property writers, in ECMA-376 schema element order.
 
 use wordcraft_doc::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, MergeState, ParaProps, RowProps,
-    Shade, TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, ThemeFont, VAlign, VMerge, VertAlign,
+    Align, Border, BorderStyle, Borders, CellDiagonals, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, MergeState,
+    ParaProps, RowProps, Shade, TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, ThemeFont, VAlign, VMerge, VertAlign,
 };
 
 use crate::units::{n, twips};
@@ -326,6 +326,12 @@ fn border_el(w: &mut W, name: &str, b: &Border) {
 /// `w:insideH` for tables/cells; `None` for page borders).
 pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[(&str, &str)]) {
     w.open(tag, extra);
+    border_edges(w, b, inner);
+    w.close(tag);
+}
+
+/// The edges of [`borders`], without the element around them.
+fn border_edges(w: &mut W, b: &Borders, inner: Option<&str>) {
     if let Some(x) = &b.top {
         border_el(w, "w:top", x);
     }
@@ -348,7 +354,25 @@ pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[
             border_el(w, "w:insideV", x);
         }
     }
-    w.close(tag);
+}
+
+/// A cell's `w:tcBorders`: its edges as [`borders`] writes them, then its diagonals, last in
+/// `CT_TcBorders` (after `w:insideV`). Nothing when it has neither.
+pub fn tc_borders(w: &mut W, b: Option<&Borders>, d: &CellDiagonals) {
+    if b.is_none() && d.is_empty() {
+        return;
+    }
+    w.open("w:tcBorders", &[]);
+    if let Some(b) = b {
+        border_edges(w, b, Some("w:insideH"));
+    }
+    if let Some(x) = &d.tl2br {
+        border_el(w, "w:tl2br", x);
+    }
+    if let Some(x) = &d.tr2bl {
+        border_el(w, "w:tr2bl", x);
+    }
+    w.close("w:tcBorders");
 }
 
 /// `w:pPr` content except the paragraph mark `w:rPr` and `w:sectPr`, which the caller appends.
@@ -898,9 +922,7 @@ fn tcpr_inner(w: &mut W, c: &CellProps) {
         VMerge::Continue => w.empty("w:vMerge", &[]),
         VMerge::None => {}
     }
-    if let Some(b) = &c.borders {
-        borders(w, "w:tcBorders", b, Some("w:insideH"), &[]);
-    }
+    tc_borders(w, c.borders.as_ref(), &c.diagonals);
     if let Some(s) = c.shading {
         w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
     } else if c.shading_auto {
@@ -961,5 +983,33 @@ fn table_float(w: &mut W, f: &TableFloat) {
     w.empty("w:tblpPr", &a);
     if !f.overlap {
         w.val("w:tblOverlap", "never");
+    }
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn diagonal_borders_are_written_only_for_cells() {
+        let diagonal = Border::default();
+        let diagonals = CellDiagonals { tl2br: Some(diagonal), tr2bl: Some(diagonal) };
+        // Paragraph, table and page borders have no diagonals to write.
+        for tag in ["w:pBdr", "w:tblBorders", "w:pgBorders"] {
+            let mut w = W::default();
+            super::borders(&mut w, tag, &Borders::box_(diagonal), Some("w:insideH"), &[]);
+            assert!(!w.s.contains("w:tl2br") && !w.s.contains("w:tr2bl"), "{tag}: {}", w.s);
+        }
+        let mut w = W::default();
+        let edges = Borders { inside_v: Some(diagonal), ..Borders::default() };
+        tc_borders(&mut w, Some(&edges), &diagonals);
+        assert!(w.s.contains("w:tl2br") && w.s.contains("w:tr2bl"), "{}", w.s);
+        // `CT_TcBorders` order: the diagonals come after `w:insideV`, `w:tl2br` first.
+        let at = |name: &str| w.s.find(name).unwrap_or(usize::MAX);
+        assert!(at("w:insideV") < at("w:tl2br") && at("w:tl2br") < at("w:tr2bl"), "{}", w.s);
+        // A cell with only diagonals still gets its `w:tcBorders`.
+        let mut w = W::default();
+        tc_borders(&mut w, None, &diagonals);
+        assert!(w.s.starts_with("<w:tcBorders><w:tl2br"), "{}", w.s);
     }
 }

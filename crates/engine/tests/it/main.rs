@@ -31,6 +31,7 @@ mod quick_tables;
 mod read_layout;
 mod recovery_format;
 mod regroup;
+mod rtf_cell_diagonals;
 #[cfg(not(target_arch = "wasm32"))]
 mod rtf_sections;
 #[cfg(not(target_arch = "wasm32"))]
