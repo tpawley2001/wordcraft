@@ -1481,3 +1481,17 @@ fn a_field_codes_data_keeps_its_spaces() {
     let html = "<p><!--[if supportFields]><span style='mso-element:field-begin'></span>\nADDIN ZOTERO_ITEM\n  CSL_CITATION {&quot;t&quot;:&quot;a  b&quot;}\n<span style='mso-element:field-separator'></span>r<span style='mso-element:field-end'></span><![endif]--></p>";
     assert_eq!(inline_marks(&parse(html)), ["{ADDIN ZOTERO_ITEM CSL_CITATION {\"t\":\"a  b\"}|r}"]);
 }
+
+#[test]
+fn a_language_and_region_take_their_usual_case() {
+    let doc = crate::html::import(r#"<p><span lang="FR-fr">a</span> <span lang="en_us">b</span> <span lang="zh-Hant">中</span></p>"#);
+    let langs: Vec<_> = doc
+        .body
+        .iter()
+        .filter_map(|b| if let wordcraft_doc::Block::Para(p) = &**b { Some(p) } else { None })
+        .flat_map(|p| p.run_ranges().map(|(_, r)| (r.lang.clone(), r.lang_ea.clone())))
+        .collect();
+    assert!(langs.contains(&(Some("fr-FR".into()), None)), "{langs:?}");
+    assert!(langs.contains(&(Some("en-US".into()), None)), "{langs:?}");
+    assert!(langs.iter().any(|(_, ea)| ea.as_deref() == Some("zh-Hant")), "{langs:?}");
+}

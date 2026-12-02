@@ -56,6 +56,8 @@ mod css_text_borders_tests;
 #[cfg(test)]
 mod display_none_tests;
 #[cfg(test)]
+mod run_lang_tests;
+#[cfg(test)]
 mod table_size_tests;
 #[cfg(test)]
 mod tests;

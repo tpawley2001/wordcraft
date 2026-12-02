@@ -502,6 +502,7 @@ Word 97–2003 `.doc` shape outlines now keep their dash style and line ends kee
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-01 | trivial | P1427: HTML: a run's language (`lang`, `xml:lang`) is read on open and paste into its Latin, complex-script or East Asian language, `<html lang>` as the document's, and written on save on the text that differs from the document's, as in Word (from storytold/wordcraft#5148). Readiness estimates unchanged. |
 | 2026-12-01 | trivial | #4: a row taller than a page splits from where it starts and keeps its turned text in the part there, laid out at that part's height, as in Word for Windows (it was pushed on page after page); not for turned cells merged with the rows below them; estimate unchanged (from storytold/wordcraft#7182) |
 | 2026-11-28 | trivial | P1195: DOCX default footnote and endnote separators save with zero space before and after and automatic spacing disabled, preserving their default spacing on reopen. Document-owned separator stories are unchanged. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1154: Paste of a copied table with the caret in a table cell inserts its rows above (caret in the first column, same width) or overwrites cells from the caret's, growing the table, as in Word (from storytold/wordcraft#6742); Paste as Nested Table (`edit.pasteNestedTable`) nests it. Pasted cells take the destination's cell formatting, and a table from another program (HTML, RTF) still nests at a caret. Readiness estimates unchanged. |

@@ -1362,6 +1362,20 @@ pub fn to_doc_in(flow: &Flow, section: wordcraft_doc::SectionProps) -> Document 
     doc.core.keywords = m.keywords.clone();
     doc.core.description = m.description.clone();
     doc.core.created = m.created.clone();
+    // The document's default languages, when the source states them.
+    let tag = |l: &Option<String>| l.as_deref().map(clean_text).filter(|v| !v.is_empty() && v.len() <= 64);
+    if m.lang.is_some() || m.lang_bidi.is_some() || m.lang_ea.is_some() {
+        let chr = &mut Arc::make_mut(&mut doc.styles).default_chr;
+        if let Some(l) = tag(&m.lang) {
+            chr.lang = Some(l);
+        }
+        if let Some(l) = tag(&m.lang_bidi) {
+            chr.lang_bidi = Some(l.into());
+        }
+        if let Some(l) = tag(&m.lang_ea) {
+            chr.lang_ea = Some(l.into());
+        }
+    }
     doc.ensure_nonempty();
     doc
 }
