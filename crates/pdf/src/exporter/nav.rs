@@ -1,3 +1,5 @@
+use wordcraft_doc::numbering::LevelSuffix;
+
 use super::{
     Annotation, ClKind, DocPath, Exporter, Fit, HashMap, LineEnd, LinkAnnotation, Outline, OutlineNode, Placed, Point, StoryRef, Target,
     XyzDestination, krilla, write,
@@ -103,7 +105,24 @@ impl Exporter<'_> {
                 }
                 let Some(line) = para.lines.get(first) else { continue };
                 let Some(piece) = para.lines.get(*l0) else { continue };
-                let title: String = self.title_text(p, para).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+                let text = self.title_text(p, para);
+                if text.trim().is_empty() {
+                    continue;
+                }
+                // A numbered heading's bookmark starts with its list label, as Word's PDF export
+                // writes it: the label, one space for a tab or space suffix, then the text.
+                let full = match para.label.as_ref().filter(|l| l.picture.is_none() && !l.text.trim().is_empty()) {
+                    Some(label) => {
+                        let joined = para
+                            .rp
+                            .numbering
+                            .and_then(|n| self.doc.numbering.level(n.num, n.level))
+                            .is_some_and(|lv| lv.suffix == LevelSuffix::Nothing);
+                        format!("{}{}{text}", label.text, if joined { "" } else { " " })
+                    }
+                    None => text,
+                };
+                let title: String = full.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
                 if title.is_empty() {
                     continue;
                 }
