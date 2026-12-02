@@ -130,6 +130,13 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.mirror_margins {
         w.empty("w:mirrorMargins", &[]);
     }
+    // §17.15.1.16 / §17.15.1.17, after `w:alignBordersAndEdges` and before `w:gutterAtTop`.
+    if s.borders_do_not_surround_header {
+        w.empty("w:bordersDoNotSurroundHeader", &[]);
+    }
+    if s.borders_do_not_surround_footer {
+        w.empty("w:bordersDoNotSurroundFooter", &[]);
+    }
     write_gutter_at_top(&mut w, doc);
     if let Some(id) = template_rel {
         w.empty("w:attachedTemplate", &[("r:id", id)]);

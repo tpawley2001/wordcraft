@@ -1021,6 +1021,8 @@ fn fill_headers_footers(
     } else if ctx.even_gutter {
         mirror_even_pages(pages, sections, true);
     }
+    let st = &ctx.doc.settings;
+    super::page::place_text_page_borders(pages, sections, (!st.borders_do_not_surround_header, !st.borders_do_not_surround_footer));
     None
 }
 

@@ -190,17 +190,90 @@ pub(crate) struct ColumnLines {
     first_block: usize,
 }
 
-/// Page borders, measured from the page edge (Word's default), so they surround the header,
-/// footer and line numbers. The first items of every printed page whose place in its section
+/// Page borders: the first items of every printed page whose place in its section
 /// (`page_in_section`, 0 for its first page) `w:display` gives them ([`SectionProps::page_border_on`]).
+/// Laid out here from the page edge, or, for borders measured from the text, from the section's
+/// odd-page text area: [`place_text_page_borders`] moves those to the page's own text area once
+/// its header and footer are known.
 pub(crate) fn page_border_rules(s: &SectionProps, page_in_section: usize) -> Vec<Placed> {
-    let mut v = Vec::new();
-    if let Some(b) = s.page_borders.as_ref().filter(|_| s.page_border_on(page_in_section)) {
-        let sp = |e: &Option<Border>| e.map(|x| x.space).unwrap_or(24.0);
-        let (x0, x1, y0, y1) = (sp(&b.left), s.page_w - sp(&b.right), sp(&b.top), s.page_h - sp(&b.bottom));
-        box_rules(&mut v, (x0, y0, x1, y1), [b.top, b.bottom, b.left, b.right], [false; 2]);
+    if !s.page_border_on(page_in_section) {
+        return Vec::new();
     }
+    let text = s.page_borders_from_text.then(|| BorderFrame::text(s, (s.text_left(false), s.text_left(false) + s.text_width()), (false, false)));
+    border_rules_in(s, text)
+}
+
+/// What page borders measured from the text go round (`w:offsetFrom="text"`, ECMA-376 §17.6.10):
+/// the edges of the text area on a page, each side's border sitting its space outside it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BorderFrame {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl BorderFrame {
+    /// The text area of a page of `s` whose text runs across `(left, right)`: the top and bottom
+    /// margins, or, where the page shows a header (footer) the border surrounds
+    /// (`surround`: header, footer), the header (footer) distance when that is nearer the edge.
+    pub(crate) fn text(s: &SectionProps, (left, right): (f32, f32), (header, footer): (bool, bool)) -> BorderFrame {
+        let mut top = s.margin_top.abs();
+        let mut bottom = s.page_h - s.margin_bottom.abs();
+        if header && s.header.is_finite() {
+            top = top.min(s.header);
+        }
+        if footer && s.footer.is_finite() {
+            bottom = bottom.max(s.page_h - s.footer);
+        }
+        BorderFrame { left, top, right, bottom }
+    }
+}
+
+/// The page border rules of `s`: each side's line `space` points in from the page edge (its outer
+/// edge there), or, with `text`, `space` points out from that text area (its inner edge there),
+/// the line widening towards the page edge. A line that would cross the page edge sits against it.
+fn border_rules_in(s: &SectionProps, text: Option<BorderFrame>) -> Vec<Placed> {
+    let mut v = Vec::new();
+    let Some(b) = &s.page_borders else { return v };
+    let sp = |e: &Option<Border>| e.map(|x| x.space).unwrap_or(24.0);
+    let half = |e: &Option<Border>| e.filter(Border::is_drawn).map(|x| super::display::band_width(&x) / 2.0).unwrap_or(0.0);
+    // Each side's line centre, half its band (`h`) from the edge `space` is measured from: in
+    // from the page edge (`lo` sides, at 0) or out from the text, and no nearer the edge than `h`.
+    let lo = |e: &Option<Border>, text_edge: Option<f32>| {
+        let h = half(e);
+        text_edge.map_or(sp(e) + h, |t| t - sp(e) - h).max(h)
+    };
+    let hi = |e: &Option<Border>, text_edge: Option<f32>, edge: f32| {
+        let h = half(e);
+        text_edge.map_or(edge - sp(e) - h, |t| t + sp(e) + h).min(edge - h)
+    };
+    let x0 = lo(&b.left, text.map(|f| f.left));
+    let y0 = lo(&b.top, text.map(|f| f.top));
+    let x1 = hi(&b.right, text.map(|f| f.right), s.page_w);
+    let y1 = hi(&b.bottom, text.map(|f| f.bottom), s.page_h);
+    box_rules(&mut v, (x0, y0, x1, y1), [b.top, b.bottom, b.left, b.right], [false; 2]);
     v
+}
+
+/// Page borders measured from the text, laid out again on each page (after its header, footer
+/// and the mirrored margins' move are known) round the page's own text area: `page.body`'s sides,
+/// and the header and footer the page shows unless `w:bordersDoNotSurroundHeader` /
+/// `w:bordersDoNotSurroundFooter` (`surround` false) leave them out.
+pub(crate) fn place_text_page_borders(pages: &mut [Page], sections: &[(usize, &SectionProps)], surround: (bool, bool)) {
+    for page in pages.iter_mut().filter(|p| p.borders > 0) {
+        let Some((_, s)) = sections.get(page.section) else { continue };
+        if !s.page_borders_from_text {
+            continue;
+        }
+        let shows = (surround.0 && page.header_story.is_some(), surround.1 && page.footer_story.is_some());
+        let frame = BorderFrame::text(s, (page.body.x, page.body.x + page.body.w), shows);
+        let rules = border_rules_in(s, Some(frame));
+        let placed = page.items.iter().take(page.borders).take_while(|it| matches!(it, Placed::Rule { .. })).count();
+        if placed == page.borders && rules.len() == placed {
+            page.items.splice(..placed, rules);
+        }
+    }
 }
 
 impl PageBuilder<'_> {

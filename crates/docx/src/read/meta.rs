@@ -214,6 +214,8 @@ impl Reader<'_> {
                 "m:mathPr" => s.math = Some(math::read_math_pr(k)),
                 "w:mirrorMargins" => s.mirror_margins = on_off(k),
                 "w:gutterAtTop" => s.gutter_at_top = on_off(k),
+                "w:bordersDoNotSurroundHeader" => s.borders_do_not_surround_header = on_off(k),
+                "w:bordersDoNotSurroundFooter" => s.borders_do_not_surround_footer = on_off(k),
                 "w:printFormsData" => s.print_forms_data = on_off(k),
                 "w:printPostScriptOverText" => s.print_postscript_over_text = on_off(k),
                 "w:embedTrueTypeFonts" => s.embed_true_type_fonts = on_off(k),

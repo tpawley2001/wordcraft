@@ -373,6 +373,13 @@ pub struct Settings {
     /// widens its top margin instead of the left (or right) one, on every page, mirror margins
     /// and `w:rtlGutter` notwithstanding.
     pub gutter_at_top: bool,
+    /// Page borders measured from the text leave the header out (`w:bordersDoNotSurroundHeader`,
+    /// ECMA-376 Part 1 §17.15.1.16; Page Border › Options › Surround header off). Off: the top
+    /// border goes round the header.
+    pub borders_do_not_surround_header: bool,
+    /// Page borders measured from the text leave the footer out (`w:bordersDoNotSurroundFooter`,
+    /// §17.15.1.17).
+    pub borders_do_not_surround_footer: bool,
     /// Print only the data from a form (`w:printFormsData`, File › Options › Advanced): printing
     /// puts only what was filled into the legacy form fields on the paper, where the full page
     /// has it (for pre-printed forms). PDF export is unaffected.
@@ -1032,6 +1039,8 @@ impl Default for Settings {
             even_odd_headers: false,
             mirror_margins: false,
             gutter_at_top: false,
+            borders_do_not_surround_header: false,
+            borders_do_not_surround_footer: false,
             print_forms_data: false,
             print_postscript_over_text: false,
             embed_true_type_fonts: false,
