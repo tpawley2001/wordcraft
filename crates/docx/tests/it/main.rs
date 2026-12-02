@@ -140,6 +140,7 @@ mod strict_graphics;
 mod strict_save;
 mod strict_shapes;
 mod style_level_only;
+mod style_ref_repairs;
 mod style_ui_flags;
 mod styles_without_id;
 mod subdoc_in_paragraph;
