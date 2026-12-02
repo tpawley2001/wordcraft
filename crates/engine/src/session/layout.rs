@@ -251,6 +251,12 @@ impl Session {
     /// with No Markup or in balloons, else those Track Changes Options mark Hidden, so updated
     /// STYLEREF fields agree with what the view shows.
     pub(crate) fn body_hides_deleted(&self) -> wordcraft_layout::HideDeleted {
+        self.hides_deleted_in(StoryRef::Body)
+    }
+
+    /// Which text of `story` the view leaves out: [`Self::body_hides_deleted`] for any story
+    /// (deletions in balloons stay inline outside the body).
+    pub(crate) fn hides_deleted_in(&self, story: StoryRef) -> wordcraft_layout::HideDeleted {
         LayoutOptions {
             hide_deleted: self.view.hides_deleted(),
             hide_inserted: self.view.hides_inserted(),
@@ -258,7 +264,7 @@ impl Session {
             deletions_in_balloons: self.revisions_in_balloons(),
             ..Default::default()
         }
-        .hides_deleted(StoryRef::Body)
+        .hides_deleted(story)
     }
 
     /// Output layout with print visibility independent of the screen's display settings.
