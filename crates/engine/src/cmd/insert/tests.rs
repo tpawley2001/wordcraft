@@ -682,6 +682,15 @@ fn date_pictures() {
     assert_eq!(date_picture(r#"DATE \@ "MMMM d, yyyy" \* MERGEFORMAT"#).as_deref(), Some("MMMM d, yyyy"));
     assert_eq!(date_picture(r#"TIME \@ HH:mm"#).as_deref(), Some("HH:mm"));
     assert_eq!(date_picture("DATE"), None);
+
+    // #3488: Quoted literals and bare 'a'
+    use super::format_date_parts;
+    assert_eq!(format_date_parts("yyyy 'Q'", 2026, 10, 21, (14, 30, 0), 0), "2026 Q");
+    assert_eq!(format_date_parts("yyyy 'at' h:mm", 2026, 10, 21, (9, 5, 0), 0), "2026 at 9:05");
+    assert_eq!(format_date_parts("yyyy 'O''clock'", 2026, 10, 21, (14, 30, 0), 0), "2026 O'clock");
+    assert_eq!(format_date_parts("yyyy a", 2026, 10, 21, (14, 30, 0), 0), "2026 a");
+    assert_eq!(format_date_parts("hh:mm", 2026, 10, 21, (9, 5, 0), 0), "09:05");
+    assert_eq!(format_date_parts("h:mm", 2026, 10, 21, (9, 5, 0), 0), "9:05");
 }
 
 /// #1707: Insert ▸ Date & Time and DATE/TIME fields use the local civil date, time and
