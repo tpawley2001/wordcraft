@@ -172,7 +172,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("file.properties", "Properties", "File › Info", properties)
             .params(r#"{"title"?, "subject"?, "author"?, "keywords"?, "comments"?, "category"?, "status"?, "company"?, "manager"?, "abstract"?, "companyAddress"?, "companyEmail"?, "companyFax"?, "companyPhone"?, "publishDate"? (YYYY-MM-DD or "" ), "custom"?: {name: string | {"value": string, "type"?: "text" | "number" | "date" | "yesno" (default text), "linkTarget"?: string | null} | null (removes)}}; a number is a whole number in i32 (stored vt:i4) or any other finite number (vt:r8), a date is YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ (vt:filetime), yes/no is true/false/yes/no (vt:bool); text values and bookmark targets are at most 1 MiB; a string keeps an existing target, an object replaces it (omitted/null target unlinks); the cover-page properties (abstract … publishDate, each at most 4096 characters) are in the document's cover-page store and returned with the rest; controls bound to a property show it"#),
-        CommandSpec::new("file.info", "Info", "File", info).pure(),
+        CommandSpec::new("file.info", "Info", "File", info)
+            .params(r#"{} → {"path", "dirty", "pages", "words", "paragraphs", "properties" (title, subject, creator, keywords, description = Comments, …), "trackChanges", "comments" (count), "sections", "encrypted", "markedFinal", "layoutMs", "totalEditingMinutes" (the stored docProps/app.xml TotalTime, 0 when none), "lastModifiedBy", "template", "company", "manager"}"#)
+            .pure(),
         // Mark as Final: the `_MarkAsFinal` custom property (vt:bool true) and Status `Final`.
         // While it is set the document takes no edits (`protect::greyed_out`); it is not
         // protection, so `w:documentProtection` is untouched. Saving is the caller's job.
@@ -1076,6 +1078,10 @@ fn mark_as_final(s: &mut Session, v: &Value) -> CmdResult {
 
 fn info(s: &mut Session, _: &Value) -> CmdResult {
     let l = s.layout();
+    let kept = |name| crate::cmd::controls::bound::kept_app_property(&s.doc, name);
+    // The stored Total Editing Time (docProps/app.xml `TotalTime`, whole minutes; #8296): it is
+    // not counted while the document is open.
+    let minutes = wordcraft_doc::total_editing_minutes(&kept("TotalTime")).unwrap_or(0);
     Ok(json!({
         "path": s.path.as_ref().map(|p| p.to_string_lossy().to_string()),
         "dirty": s.dirty,
@@ -1089,6 +1095,11 @@ fn info(s: &mut Session, _: &Value) -> CmdResult {
         "encrypted": s.password.is_some(),
         "markedFinal": s.marked_final(),
         "layoutMs": l.ms,
+        "totalEditingMinutes": minutes,
+        "lastModifiedBy": s.doc.core.last_modified_by,
+        "template": kept("Template"),
+        "company": kept("Company"),
+        "manager": kept("Manager"),
     }))
 }
 
