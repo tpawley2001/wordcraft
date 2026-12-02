@@ -266,7 +266,7 @@ fn match_src_gives_each_renamed_style_its_own_id() {
 fn match_src_keeps_a_word_chunks_own_formatting() {
     // Both define Normal and Subtitle differently, and the chunk's defaults differ from ours.
     let ours = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="200"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="248" w:line="248" w:lineRule="exact"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:rPr><w:i/></w:rPr></w:style>"#;
-    let theirs = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/></w:style>"#;
+    let theirs = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/></w:style>"#;
     let inner = package_styled(
         &format!(r#"{}<w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>Sub</w:t></w:r></w:p>"#, p("Plain")),
         None,
@@ -287,7 +287,7 @@ fn match_src_keeps_a_word_chunks_own_formatting() {
         // Ours stays ours either way.
         assert_eq!(look(0), (12.4, 11.0, false));
         if match_src {
-            // The chunk's own Normal (its 12 pt, Word's no space after) and its Subtitle (not italic).
+            // The chunk's own Normal (its 12 pt, its empty paragraph defaults' no space after) and its Subtitle (not italic).
             assert_eq!(look(1), (0.0, 12.0, false));
             assert_eq!(look(2), (0.0, 12.0, false));
         } else {

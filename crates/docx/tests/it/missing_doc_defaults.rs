@@ -108,7 +108,8 @@ fn a_style_still_overrides_the_defaults() {
 
 #[test]
 fn present_doc_defaults_are_unchanged() {
-    // Guard: a file that has docDefaults, even without pPrDefault, keeps its own reading.
+    // Guard: a file that has docDefaults, even without pPrDefault, keeps its own run defaults;
+    // the missing pPrDefault is Word's 8 pt after (`doc_defaults_missing_ppr`).
     let styles = format!(
         r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr></w:rPrDefault></w:docDefaults>{NORMAL_ONLY}"#
     );
@@ -116,7 +117,7 @@ fn present_doc_defaults_are_unchanged() {
     let c = d.styles.resolve_char(None, &CharProps::default());
     assert_eq!(c.size, 10.0);
     assert_eq!(c.font, "Times New Roman");
-    assert_eq!(d.styles.resolve_para(&ParaProps::default()).space_after, 0.0);
+    assert_eq!(d.styles.resolve_para(&ParaProps::default()).space_after, 8.0);
 }
 
 #[test]

@@ -160,8 +160,9 @@ fn paragraph_default_presence_survives_repeated_saves() {
     // An explicitly empty container must therefore remain distinct from omission.
     for (defaults, present, after) in [
         ("", false, None),
-        ("<w:docDefaults/>", false, None),
-        ("<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault></w:docDefaults>", false, None),
+        // A docDefaults without pPrDefault is Word's own 8 pt after, which Word writes back.
+        ("<w:docDefaults/>", true, Some(8.0)),
+        ("<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault></w:docDefaults>", true, Some(8.0)),
         ("<w:docDefaults><w:pPrDefault/></w:docDefaults>", true, None),
         ("<w:docDefaults><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults>", true, None),
         ("<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after=\"160\"/></w:pPr></w:pPrDefault></w:docDefaults>", true, Some(8.0)),

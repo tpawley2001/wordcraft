@@ -332,3 +332,15 @@ fn word_2003_xml_reads_settings_and_the_font_table() {
     assert_eq!(plain.settings.compat_mode, 11);
     assert!((plain.settings.default_tab - 36.0).abs() < 0.01 && plain.settings.roman_fonts.is_empty());
 }
+
+/// Word 2003 XML has no paragraph defaults, and Word 2003 laid paragraphs out with no space after
+/// and single lines; its default fonts (`w:defaultFonts`) don't bring in the 8 pt and 278/240 lines
+/// a DOCX `w:docDefaults` without `w:pPrDefault` gets.
+#[test]
+fn word_2003_xml_default_fonts_add_no_paragraph_spacing() {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"><w:fonts><w:defaultFonts w:ascii="Georgia" w:h-ansi="Georgia"/></w:fonts><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:wordDocument>"#;
+    let d = read_xml(xml.as_bytes()).unwrap();
+    let p = d.styles.effective_default_para();
+    assert!(p.space_after.unwrap_or(0.0).abs() < 1e-4, "space after {:?}", p.space_after);
+    assert!(p.line_spacing.is_none(), "line spacing {:?}", p.line_spacing);
+}
