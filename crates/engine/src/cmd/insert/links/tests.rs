@@ -139,3 +139,17 @@ fn bookmark_span_keeps_first_later_end_and_missing_end_fallback() {
     doc.body.truncate(2);
     assert_eq!(bookmark_range(&doc, "Target"), Some((Pos::body(0, 8), Pos::body(0, 8))));
 }
+
+#[test]
+fn selection_fits_one_line_only_within_one_paragraph_of_plain_text() {
+    let mut s = Session::new(Document::from_text("Alpha\nBeta"));
+    s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, 5) };
+    assert!(selection_fits_one_line(&s), "one word of one paragraph");
+    s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(1, 4) };
+    assert!(!selection_fits_one_line(&s), "two paragraphs");
+    let mut doc = Document::new();
+    doc.body = vec![para_block(markers(vec![InlineObject::BookmarkStart { name: "Mark".into() }]))];
+    let mut s = Session::new(doc);
+    s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, s.doc.para_at(&Pos::body(0, 0)).map_or(0, |p| p.len())) };
+    assert!(!selection_fits_one_line(&s), "text holding an object");
+}

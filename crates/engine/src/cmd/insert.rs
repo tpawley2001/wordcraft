@@ -24,7 +24,10 @@ pub use items::{
     format_date_in, format_date_parts, format_date_parts_in,
 };
 use items::{cover_page, cover_page_entry, date_time, drop_cap, drop_cap_off, field, page_number, remove_cover_page, remove_page_numbers, symbol};
-pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
+pub use links::{
+    LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip,
+    selection_fits_one_line,
+};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
 pub(crate) use objects::{check_picture_size, image_ext, picture};

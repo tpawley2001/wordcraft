@@ -1189,8 +1189,15 @@ impl Dialog {
             }
             "link" => {
                 let found = wordcraft_engine::cmd::insert::link_at_selection(&app.session);
-                let (edit, fixed_text) = (found.is_some(), found.as_ref().is_some_and(|l| l.has_objects));
+                // A selection or link that can't be shown as one line of text (breaks, several
+                // paragraphs, pictures or fields) shows a read-only placeholder and keeps its text.
+                let fixed_text = match &found {
+                    Some(l) => l.has_objects,
+                    None => !wordcraft_engine::cmd::insert::selection_fits_one_line(&app.session),
+                };
+                let edit = found.is_some();
                 let (url, text) = found.map_or_else(|| ("https://".to_string(), app.session.selected_text()), |l| (l.url, l.text));
+                let text = if fixed_text { tl!("<<Selection in Document>>").to_string() } else { text };
                 let tip = wordcraft_engine::cmd::insert::selected_link_tip(&app.session);
                 Dialog::Link {
                     url,
@@ -1506,6 +1513,8 @@ mod tests_goto_location;
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_kashida_align;
+#[cfg(test)]
+mod tests_link_selection;
 #[cfg(test)]
 mod tests_mailing_blocks;
 #[cfg(test)]
