@@ -169,14 +169,17 @@ fn draws_object(item: &Placed, object: &wordcraft_doc::Pos, boxes: &[u32]) -> bo
 /// `col` is the column (or cell) left edge and width, `y0` the anchor paragraph's top. Without a
 /// frame (table cells, text boxes, notes) positions relative to the page or margins fall back
 /// to the box itself.
-/// From Word 2013 layout (`compatibilityMode` 15) a body float that text wraps around,
+/// From Word 2013 layout (`compatibilityMode` 15) a body picture that text wraps around,
 /// positioned down from a paragraph or line that starts the page's body (`starts_body`), doesn't
-/// start above that body's top: one an offset would put higher is held at the top. Before mode
-/// 15, under text placed earlier on the page (it may then reach up over that text), and for
-/// objects positioned from the margin or page or not wrapped (behind or in front of text), it
-/// stays where its offset puts it (measured in Word).
-fn clamp_wrapping_para_float(mut r: Rect, float: &Float, (page_top, starts_body): (f32, bool), compat_mode: u32) -> Rect {
+/// start above that body's top: one an offset would put higher is held at the top (measured in
+/// Word). Before mode 15, under text placed earlier on the page (it may then reach up over that
+/// text), and for objects positioned from the margin or page or not wrapped (behind or in front
+/// of text), it stays where its offset puts it. Shapes and text boxes are left where they are:
+/// editing places them above the body's top from their paragraph (a caption over a picture,
+/// ungrouped members), which Word keeps by anchoring them to the page instead.
+fn clamp_wrapping_para_float(mut r: Rect, o: &InlineObject, float: &Float, (page_top, starts_body): (f32, bool), compat_mode: u32) -> Rect {
     if starts_body
+        && matches!(o, InlineObject::Image { .. })
         && compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT
         && matches!(float.v_rel, Anchor::Paragraph | Anchor::Line)
         && !matches!(float.wrap, Wrap::Inline | Wrap::BehindText | Wrap::InFrontOfText)
@@ -675,6 +678,7 @@ pub(crate) fn place_late(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, oi:
     let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
     let rect = clamp_wrapping_para_float(
         float_rect(Some(frame), (pb.col_x(), pb.col_w()), top, w, h, float),
+        o,
         float,
         (pb.page_top, pb.col == 0 && top <= pb.top + 0.5),
         ctx.doc.settings.compat_mode,
@@ -905,7 +909,7 @@ fn place_anchored(
         if matches!(float.v_rel, Anchor::Paragraph) && float.v_align.is_none() && r.y < 0.0 {
             r.y = if ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT { 0.0 } else { pb.sect.margin_top.max(0.0) };
         }
-        r = clamp_wrapping_para_float(r, float, (pb.page_top, !text_before), ctx.doc.settings.compat_mode);
+        r = clamp_wrapping_para_float(r, o, float, (pb.page_top, !text_before), ctx.doc.settings.compat_mode);
         let mut area = wrap_area(r, float, outline);
         let seed = early.and_then(|v| v.iter().take(pb.seeded).find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
         // A float the page started with keeps the place found for it when its paragraph moved
