@@ -1659,6 +1659,9 @@ fn layout_shown(
             cpath.push(ci as u32);
             let parts = look.map(|l| l.borders.as_slice());
             let mut borders = resolved_cell_borders(t, ri, ci, (g, span, ncols), parts, tborders);
+            // The cell's own, its row's exception and the table's borders, for the page-edge rules below.
+            let (cb, tb) = (cell.props.borders.unwrap_or_default(), tborders);
+            let row_borders = row.props.exceptions.as_ref().and_then(|e| e.borders).unwrap_or_default();
             // The logical start (left) and end (right) borders, drawn mirrored in an RTL table.
             if rtl {
                 std::mem::swap(&mut borders.left, &mut borders.right);
