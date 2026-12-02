@@ -1409,13 +1409,13 @@ fn noteref_mark(doc: &wordcraft_doc::Document, at: &Pos, marks: &std::collection
 /// every part story, wherever the caret is (what printing needs). With `toc_pages_only` the table
 /// of contents keeps its entries and only its page numbers are updated ([`update_toc_pages`]).
 pub fn update_fields_in(s: &mut Session, all: bool, toc_pages_only: bool) -> Result<(), CmdError> {
-    update_fields_with(s, all, toc_pages_only, true, None)
+    update_fields_with(s, all, toc_pages_only, true, None, false)
 }
 
 /// [`update_fields_in`] as Update Field runs it: FILLIN and ASK fields take their answers from
 /// `prompts`, which records the prompts reached.
 pub(super) fn update_fields_answering(s: &mut Session, all: bool, toc_pages_only: bool, prompts: &mut Prompts) -> Result<(), CmdError> {
-    update_fields_with(s, all, toc_pages_only, true, Some(prompts))
+    update_fields_with(s, all, toc_pages_only, true, Some(prompts), false)
 }
 
 /// A `DOCVARIABLE` field's result: the variable its first argument names (quoted, or the first
@@ -1437,7 +1437,15 @@ fn doc_variable_result(doc: &wordcraft_doc::Document, instr: &str) -> String {
 /// recounting on every insert would make it drift. A count field with no result yet (the one just
 /// inserted) is counted, so it shows its number at once, as in Word; Update Field recounts.
 pub fn update_fields_after_insert(s: &mut Session) -> Result<(), CmdError> {
-    update_fields_with(s, false, false, false, None)
+    update_fields_with(s, false, false, false, None, false)
+}
+
+/// Update only the fields marked as out of date (`w:dirty`, ECMA-376 §17.16.5.35), in every
+/// story, as a conversion does before it saves (#6771): an unlocked field with the mark gets its
+/// result, and a table of contents with it is rebuilt; every other field keeps its stored result,
+/// as Word shows a field without the mark. FILLIN and ASK keep theirs (nobody is there to ask).
+pub fn update_dirty_fields(s: &mut Session) -> Result<(), CmdError> {
+    update_fields_with(s, true, false, true, None, true)
 }
 
 /// The result of a `=` formula field: a table formula reads the cells around its own cell again;
@@ -1467,17 +1475,18 @@ fn condition_result(name: &str, instr: &str, code: Option<&wordcraft_doc::para::
     if name == "COMPARE" { super::compare::result(instr, code) } else { super::conditional::result(instr, code) }
 }
 
-fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit: bool, mut prompts: Option<&mut Prompts>) -> Result<(), CmdError> {
-    let caret_story = s.sel.focus.story;
-    let in_body = all || caret_story == StoryRef::Body;
-    if in_body {
-        update_seq(s)?;
-    } else if let StoryRef::Part(id) = caret_story
-        && s.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)
-    {
-        // A text box anchored in the body numbers its SEQ and LISTNUM fields with the body's
-        // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
-        update_seq_of(s, Some(caret_story))?;
+fn update_fields_with(
+    s: &mut Session,
+    all: bool,
+    toc_pages_only: bool,
+    explicit: bool,
+    mut prompts: Option<&mut Prompts>,
+    dirty_only: bool,
+) -> Result<(), CmdError> {
+    let in_body = all || s.sel.focus.story == StoryRef::Body;
+    // Only the fields marked as out of date: SEQ and LISTNUM keep their numbers.
+    if !dirty_only {
+        number_sequences(s, in_body)?;
     }
     let stories = update_stories(s, all);
     // Only PAGEREF reads page information: keep its pre-update snapshot when one is there, without
@@ -1534,7 +1543,10 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         let mut updates: Vec<(usize, String)> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
-            let InlineObject::Field { instr, result, locked: false, .. } = o else { continue };
+            let InlineObject::Field { instr, result, locked: false, dirty, .. } = o else { continue };
+            if dirty_only && !dirty {
+                continue;
+            }
             // A table formula reads the cells around its own cell again; a formula anywhere
             // else reads numbers and bookmarks only.
             if instr.trim_start().starts_with('=') {
@@ -1675,6 +1687,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         }
         write_results(s, (story, &path), updates, &mut counts)?;
     }
+    if dirty_only {
+        return if super::toc::toc_dirty(s) { update_toc(s) } else { Ok(()) };
+    }
     update_button_ranges(s, &range_stories)?;
     super::link::update_link_ranges(s, &mut sources, &range_stories)?;
     if !in_body {
@@ -1682,6 +1697,22 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     }
     crate::cmd::citations::update_citations(s)?;
     update_body_toc(s, toc_pages_only)
+}
+
+/// The SEQ and LISTNUM numbering an update starts with: the body's when the update reaches the
+/// body, or a text box's anchored in it.
+fn number_sequences(s: &mut Session, in_body: bool) -> Result<(), CmdError> {
+    let caret_story = s.sel.focus.story;
+    if in_body {
+        update_seq(s)?;
+    } else if let StoryRef::Part(id) = caret_story
+        && s.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)
+    {
+        // A text box anchored in the body numbers its SEQ and LISTNUM fields with the body's
+        // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
+        update_seq_of(s, Some(caret_story))?;
+    }
+    Ok(())
 }
 
 /// Write one paragraph's field results, keeping the body's counts current: a body paragraph's
@@ -1709,6 +1740,19 @@ fn write_results(s: &mut Session, (story, path): (StoryRef, &Path), updates: Vec
 /// The table of contents at the end of a body update: its page numbers only, or rebuilt.
 fn update_body_toc(s: &mut Session, pages_only: bool) -> Result<(), CmdError> {
     if pages_only { update_toc_pages(s) } else { update_toc(s) }
+}
+
+/// Whether `doc` has an unlocked field marked `w:dirty` (ECMA-376 §17.16.5.35) in any story: its
+/// stored result is stale and should be updated before it is shown. Word asks to update the fields
+/// when it opens such a document, as pandoc's `--toc` writes its empty table of contents (#6771).
+pub fn has_dirty_fields(doc: &wordcraft_doc::Document) -> bool {
+    std::iter::once(StoryRef::Body).chain(doc.parts.keys().copied().map(StoryRef::Part)).any(|story| {
+        doc.para_paths(story).iter().filter_map(|path| doc.para(story, path)).any(|p| {
+            p.objects.iter().any(|o| {
+                matches!(o, InlineObject::Field { dirty: true, locked: false, .. } | InlineObject::FieldStart { dirty: true, locked: false, .. })
+            })
+        })
+    })
 }
 
 /// Refresh every unlocked `DATE` and `TIME` field to now, as Word does whenever it shows,
