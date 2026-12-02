@@ -64,17 +64,23 @@ pub(super) fn result(instr: &str, code: Option<&CodeParas>) -> Option<String> {
 /// text `fresh` gives for it, as Update Field does: Word works out a nested field before the
 /// condition. A nested field `fresh` gives no text for keeps its stored text, as in [`result`].
 pub(super) fn result_with(instr: &str, code: Option<&CodeParas>, fresh: &mut dyn FnMut(&NestedCode) -> Option<String>) -> Option<String> {
-    match code.and_then(|code| fresh_condition(instr, code, fresh)) {
+    match code.and_then(|code| fresh_condition(instr, code, false, fresh)) {
         Some((instr, code)) => result(&instr, Some(&code)),
         None => result(instr, code),
     }
 }
 
 /// An IF's or COMPARE's code with each nested field in its condition (words 1 to 3 after the
-/// field name) for which `fresh` gives a text showing that text, and a copy of `code` matching it,
-/// in which those nested fields are values now (no longer listed as nested). `None` when nothing
-/// changes (an edited code, no lengths recorded, no fresh text).
-pub(super) fn fresh_condition(instr: &str, code: &CodeParas, fresh: &mut dyn FnMut(&NestedCode) -> Option<String>) -> Option<(String, CodeParas)> {
+/// field name) for which `fresh` gives a text showing that text, and a copy of `code` matching it.
+/// With `keep` those nested fields stay listed, covering their new text; without it they are
+/// values now (no longer listed as nested). `None` when nothing changes (an edited code, no
+/// lengths recorded, no fresh text).
+pub(super) fn fresh_condition(
+    instr: &str,
+    code: &CodeParas,
+    keep: bool,
+    fresh: &mut dyn FnMut(&NestedCode) -> Option<String>,
+) -> Option<(String, CodeParas)> {
     if instr.len() > 65_536 || code.code != code_hash(instr) || code.nested.is_empty() || code.nested_len.len() != code.nested.len() {
         return None;
     }
@@ -99,12 +105,17 @@ pub(super) fn fresh_condition(instr: &str, code: &CodeParas, fresh: &mut dyn FnM
                 // (or none at all) is quoted unless it already sits inside quotes.
                 let v = v.replace('"', "");
                 let in_quotes = prefix.matches('"').count() % 2 == 1;
+                let at = text.len();
                 if !in_quotes && (v.is_empty() || v.contains(char::is_whitespace)) {
                     text.push('"');
                     text.push_str(&v);
                     text.push('"');
                 } else {
                     text.push_str(&v);
+                }
+                if keep {
+                    out.nested.push(NestedCode { at, instr: nested.instr.clone() });
+                    out.nested_len.push(text.len().saturating_sub(at));
                 }
             }
             None => {

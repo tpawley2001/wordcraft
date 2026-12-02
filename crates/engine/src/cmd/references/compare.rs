@@ -47,7 +47,7 @@ pub(super) fn result(instr: &str, code: Option<&CodeParas>) -> Option<String> {
 /// [`result`] with the nested fields in the comparison showing the text `fresh` gives for them,
 /// as Update Field does (see [`super::conditional::result_with`]).
 pub(super) fn result_with(instr: &str, code: Option<&CodeParas>, fresh: &mut dyn FnMut(&NestedCode) -> Option<String>) -> Option<String> {
-    match code.and_then(|code| super::conditional::fresh_condition(instr, code, fresh)) {
+    match code.and_then(|code| super::conditional::fresh_condition(instr, code, false, fresh)) {
         Some((instr, code)) => result(&instr, Some(&code)),
         None => result(instr, code),
     }

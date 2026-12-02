@@ -914,7 +914,7 @@ fn fresh_if_condition(
     instr: &str,
     code: Option<&wordcraft_doc::para::CodeParas>,
 ) -> Option<(String, wordcraft_doc::para::CodeParas)> {
-    super::conditional::fresh_condition(instr, code?, &mut |nested| {
+    super::conditional::fresh_condition(instr, code?, true, &mut |nested| {
         let name = wordcraft_layout::fields::field_name(&nested.instr);
         match name.as_str() {
             "REF" => super::nested_ref_formula::ref_text(current, &nested.instr),
