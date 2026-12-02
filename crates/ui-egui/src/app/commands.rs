@@ -337,6 +337,10 @@ impl WordApp {
             let old = old.to_string_lossy();
             self.ui.recent.retain(|r| *r != old);
         }
+        // A name given since the copy was written is the one Save As offers (#7772).
+        if r.is_ok() && id == "file.rename" {
+            self.last_saved = None;
+        }
         if let Ok(v) = &r {
             self.keep_web_font(id, &params, v);
         }
@@ -595,6 +599,10 @@ impl WordApp {
         {
             self.autosave_path = self.session.path.clone();
             self.read_from = self.session.path.clone();
+        }
+        // The next Save As starts from the file a save wrote, the document's own or a copy (#7772).
+        if matches!(id, "file.save" | "file.saveAs") && v.get("saved").and_then(Value::as_bool) == Some(true) {
+            self.last_saved = v.get("path").and_then(Value::as_str).map(std::path::PathBuf::from);
         }
         // A file read from disk may have AutoSave turned on for it; one opened from bytes only
         // names a file it never read.

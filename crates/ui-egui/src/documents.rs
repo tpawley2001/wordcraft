@@ -19,6 +19,8 @@ pub(crate) struct Parked {
     autosave_path: Option<std::path::PathBuf>,
     /// [`WordApp`]'s `read_from`: the file on disk this document was read from or saved to.
     read_from: Option<std::path::PathBuf>,
+    /// [`WordApp`]'s `last_saved`: the file the last save of this document wrote.
+    last_saved: Option<std::path::PathBuf>,
     /// Comment and reply text typed in this document and not yet written to it.
     comment_drafts: panes::CommentDrafts,
 }
@@ -105,6 +107,7 @@ impl WordApp {
         let leaving = Parked {
             autosave_path: self.autosave_path.take(),
             read_from: self.read_from.take(),
+            last_saved: self.last_saved.take(),
             comment_drafts: std::mem::take(&mut self.comment_drafts),
         };
         if self.session.is_open(from) {
@@ -115,6 +118,7 @@ impl WordApp {
         let back = back.unwrap_or_default();
         self.autosave_path = back.autosave_path;
         self.read_from = back.read_from;
+        self.last_saved = back.last_saved;
         self.comment_drafts = back.comment_drafts;
         let session = &self.session;
         self.parked.retain(|d, _| session.is_open(*d));

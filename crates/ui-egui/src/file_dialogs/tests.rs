@@ -502,6 +502,92 @@ fn save_as_starts_in_the_folder_of_the_open_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #7772: a new document saved as plain text is that file from now on, and the next Save As
+/// starts from its name, type and folder instead of `.docx` (what a text file merely opened is
+/// offered). A save to another file of its own goes on from that file.
+#[test]
+fn save_as_after_a_plain_text_save_starts_from_that_file() {
+    let dir = scratch("save-copy");
+    let (mut a, shown) = async_app();
+    a.run("text.insert", json!({"text": "Hello"})).unwrap();
+    let copy = dir.join("notes.txt");
+    a.run("file.saveAs", json!({"path": copy.to_string_lossy()})).unwrap();
+    // A plain-text save asks for its encoding first (File Conversion): the default choice.
+    a.run("ui.fileConversion", json!({"answer": "ok"})).unwrap();
+    assert!(copy.exists(), "the copy is written");
+    assert_eq!(a.session.path.as_deref(), Some(copy.as_path()), "plain text is the document's file now");
+
+    a.save_as_dialog();
+    let (name, folder) = match &shown.borrow()[0].0 {
+        FileDialogRequest::Save { name, dir } => (name.clone(), dir.clone()),
+        other => panic!("Save As asked {other:?}"),
+    };
+    answer(&shown, None);
+    let _ = a.poll_file_dialog();
+    assert_eq!(name, "notes.txt", "the copy's name");
+    let filters = save_filters(&name);
+    let first: Vec<&str> = filters.first().map(|f| f.1.iter().map(String::as_str).collect()).unwrap_or_default();
+    assert_eq!(first, ["txt"], "the copy's type comes first: {filters:?}");
+    assert_eq!(folder.as_deref(), Some(&*dir.to_string_lossy()), "the copy's folder");
+
+    // The in-app chooser asks the same.
+    a.run("ui.fileBrowser", json!({"purpose": "save"})).unwrap();
+    let browser = a.file_browser.open.take().expect("the chooser is open");
+    assert_eq!(browser.name, "notes.txt", "the chooser offers the copy's name");
+
+    let own = dir.join("notes.docx");
+    a.run("file.saveAs", json!({"path": own.to_string_lossy()})).unwrap();
+    a.save_as_dialog();
+    assert!(matches!(&shown.borrow()[0].0, FileDialogRequest::Save { name, .. } if name == "notes.docx"), "a file of its own goes on from that file");
+    answer(&shown, None);
+    let _ = a.poll_file_dialog();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #7772: a new document saved as a copy (Markdown, #2376) stays untitled, but the next Save As
+/// starts from the copy's name, type and folder; a save to a file of its own forgets the copy.
+#[test]
+fn save_as_after_a_copy_starts_from_the_copy() {
+    let dir = scratch("save-md-copy");
+    let (mut a, shown) = async_app();
+    a.run("text.insert", json!({"text": "Hello"})).unwrap();
+    let copy = dir.join("notes.md");
+    a.run("file.saveAs", json!({"path": copy.to_string_lossy()})).unwrap();
+    assert!(copy.exists(), "the copy is written");
+    assert!(a.session.path.is_none(), "Markdown from a new document is a copy: the document stays untitled");
+    a.save_as_dialog();
+    assert_eq!(shown.borrow()[0].0, FileDialogRequest::Save { name: "notes.md".into(), dir: Some(dir.to_string_lossy().into_owned()) });
+    answer(&shown, None);
+    let _ = a.poll_file_dialog();
+
+    // A copy saved from a document with a file of its own leaves Save As on that file.
+    let own = dir.join("notes.docx");
+    a.run("file.saveAs", json!({"path": own.to_string_lossy()})).unwrap();
+    a.run("file.saveAs", json!({"path": dir.join("other.md").to_string_lossy()})).unwrap();
+    assert_eq!(a.session.path.as_deref(), Some(own.as_path()));
+    a.save_as_dialog();
+    assert!(matches!(&shown.borrow()[0].0, FileDialogRequest::Save { name, .. } if name == "notes.docx"), "{:?}", shown.borrow()[0].0);
+    answer(&shown, None);
+    let _ = a.poll_file_dialog();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #7772: a name given after the copy was written wins over the copy's.
+#[test]
+fn save_as_after_a_copy_then_a_rename_offers_the_new_name() {
+    let dir = scratch("save-copy-rename");
+    let (mut a, shown) = async_app();
+    a.run("text.insert", json!({"text": "Hello"})).unwrap();
+    a.run("file.saveAs", json!({"path": dir.join("notes.txt").to_string_lossy()})).unwrap();
+    a.run("ui.fileConversion", json!({"answer": "ok"})).unwrap();
+    a.run("file.rename", json!({"name": "Revised"})).unwrap();
+    a.save_as_dialog();
+    assert!(matches!(&shown.borrow()[0].0, FileDialogRequest::Save { name, .. } if name == "Revised.docx"), "{:?}", shown.borrow()[0].0);
+    answer(&shown, None);
+    let _ = a.poll_file_dialog();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A file opened by a relative path (`wordcraft one.docx`) has an empty parent: Save As starts
 /// in the working folder, not with an empty folder the dialog would drop.
 #[test]
