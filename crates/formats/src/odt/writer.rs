@@ -222,6 +222,9 @@ pub(super) struct Writer {
     table_looks: Vec<(Option<Align>, Option<f32>)>,
     /// Each table's whether it starts a page (its first paragraph does).
     table_breaks: Vec<bool>,
+    /// Each table's flow: whether it may not break between rows, and whether it is kept with
+    /// the next paragraph (see [`tables::table_flow`]).
+    table_flows: Vec<(bool, bool)>,
     /// Each table's own space above and below, points.
     table_spaces: Vec<[Option<f32>; 2]>,
     /// Row styles: their `style:table-row-properties` attributes.
@@ -1325,6 +1328,7 @@ impl Writer {
             // Aligned, or narrower than the text: as wide as its columns, with its relative width.
             let (align, pct) = self.table_looks.get(i).copied().unwrap_or_default();
             let brk = if self.table_breaks.get(i).copied().unwrap_or(false) { " fo:break-before=\"page\"" } else { "" };
+            let flow = tables::table_flow_attrs(self.table_flows.get(i).copied().unwrap_or_default());
             let align = match align {
                 Some(Align::Left) => "left",
                 Some(Align::Center) => "center",
@@ -1339,7 +1343,7 @@ impl Writer {
                 .filter_map(|(k, v)| v.filter(|v| v.is_finite() && *v > 0.0).map(|v| format!(" {k}=\"{}\"", pt(v.min(1584.0)))))
                 .collect();
             s.push_str(&format!(
-                "<style:style style:name=\"Table{tn}\" style:family=\"table\"{master}><style:table-properties style:width=\"{}\"{rel} table:align=\"{align}\"{space}{number}{brk}/></style:style>",
+                "<style:style style:name=\"Table{tn}\" style:family=\"table\"{master}><style:table-properties style:width=\"{}\"{rel} table:align=\"{align}\"{space}{number}{brk}{flow}/></style:style>",
                 pt(total)
             ));
             for (c, w) in widths.iter().enumerate() {

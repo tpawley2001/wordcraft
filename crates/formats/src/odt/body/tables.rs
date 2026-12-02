@@ -1,6 +1,6 @@
 //! Tables being read (ODF 1.3 §9.1): rows, cells and their shared edges.
 
-use super::{Borders, Cell, FTable};
+use super::{Borders, Cell, FBlock, FTable};
 
 /// Give each edge two cells share the line either cell draws: LibreOffice gives a shared edge to
 /// one of them only (the left cell's right side is `none`, the right cell's left side draws it),
@@ -86,6 +86,10 @@ pub(in crate::odt) struct TableB {
     /// The table's background, and the row's being read.
     pub(in crate::odt) background: Option<wordcraft_doc::props::Rgb>,
     pub(in crate::odt) row_background: Option<wordcraft_doc::props::Rgb>,
+    /// The table may not break between rows (`style:may-break-between-rows="false"`), and is
+    /// kept with the next paragraph (`fo:keep-with-next="always"`).
+    pub(in crate::odt) no_split: bool,
+    pub(in crate::odt) keep_next: bool,
 }
 
 /// The narrowest column the document model keeps (a narrower one would lose the table its grid).
@@ -135,11 +139,28 @@ impl TableB {
             }
         };
         let mut rows = self.rows;
+        let mut extra = self.extra;
+        // Word has no table-wide switch for either: a table kept on one page is rows that can't
+        // break with every row but the last kept with the next, and a table kept with what
+        // follows has its last row kept with the next.
+        if self.no_split {
+            extra.keep_rows = vec![true; rows.len()];
+        }
+        let last = rows.len().saturating_sub(1);
+        for (r, row) in rows.iter_mut().enumerate() {
+            if (self.no_split && r < last) || (self.keep_next && r == last) {
+                for p in row.iter_mut().flat_map(|c| c.blocks.iter_mut()).filter_map(|b| match b {
+                    FBlock::Para(p) => Some(p),
+                    FBlock::Table(_) => None,
+                }) {
+                    p.keep_next = true;
+                }
+            }
+        }
         share_edges(&mut rows);
         // A table whose cells all say "no line" draws none.
         let stated = rows.iter().flatten().filter(|c| !c.covered).all(|c| c.borders.is_some());
         let borderless = stated && rows.iter().flatten().all(|c| !c.borders.is_some_and(|b| b.any_visible()));
-        let extra = self.extra;
         let kept = extra.fixed
             || extra.align.is_some()
             || extra.width_pct.is_some()

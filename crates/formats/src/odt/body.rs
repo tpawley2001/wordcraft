@@ -1457,6 +1457,7 @@ impl Body<'_> {
                 let own = get(a, "table:style-name").map_or(in_column, |s| self.styles.cell_background(s));
                 let shading = own.or(behind);
                 let valign = get(a, "table:style-name").and_then(|s| self.styles.cell_valign(s));
+                let fit_text = get(a, "table:style-name").is_some_and(|s| self.styles.cell_fit(s));
                 let borders = get(a, "table:style-name").and_then(|s| self.styles.cell_borders(s));
                 let margins = get(a, "table:style-name").and_then(|s| self.styles.cell_padding(s));
                 let direction = get(a, "table:style-name").map(|s| self.styles.cell_direction(s)).unwrap_or_default();
@@ -1464,7 +1465,18 @@ impl Body<'_> {
                 if let Some(t) = self.tables.last_mut() {
                     t.hcover = span as usize - 1;
                 }
-                self.cells.push(Cell { colspan: span, rowspan: rows, shading, valign, borders, margins, direction, picture, ..Default::default() });
+                self.cells.push(Cell {
+                    colspan: span,
+                    rowspan: rows,
+                    shading,
+                    valign,
+                    borders,
+                    margins,
+                    direction,
+                    picture,
+                    fit_text,
+                    ..Default::default()
+                });
                 self.formulas.push(get(a, "table:formula").and_then(super::cell_formula::word_of));
                 self.containers.push(Vec::new());
                 self.cell_tops.push(self.containers.len());
@@ -1563,7 +1575,10 @@ impl Body<'_> {
             row_changes: Vec::new(),
         };
         let background = get(a, "table:style-name").and_then(|s| self.styles.table_background(s));
+        let (no_split, keep_next) = get(a, "table:style-name").map(|s| self.styles.table_flow(s)).unwrap_or_default();
         self.tables.push(TableB {
+            no_split,
+            keep_next,
             rows: Vec::new(),
             row: Vec::new(),
             hcover: 0,

@@ -76,6 +76,10 @@ pub(in crate::odt) fn cell_props(t: &FTable, ri: usize, g0: usize, c: &model::Ce
         Some(VAlign::Bottom) => " style:vertical-align=\"bottom\"",
         None => "",
     });
+    // Fit text (§20.383 `style:shrink-to-fit`).
+    if c.fit_text {
+        p.push_str(" style:shrink-to-fit=\"true\"");
+    }
     // Which way its text runs (§20.404; upward is LibreOffice's own `bt-lr`).
     p.push_str(match c.direction {
         wordcraft_doc::props::TextDirection::Horizontal => "",
@@ -83,6 +87,40 @@ pub(in crate::odt) fn cell_props(t: &FTable, ri: usize, g0: usize, c: &model::Ce
         wordcraft_doc::props::TextDirection::Up => " loext:writing-mode=\"bt-lr\"",
     });
     p
+}
+
+/// A table's flow as ODF states it, from Word's settings for it: it may not break between rows
+/// (§20.316) when it has two rows or more, every row can't break and every row but the last is
+/// kept with the next; it is kept with the next paragraph (§20.200) when its last row is.
+pub(in crate::odt) fn table_flow(t: &FTable) -> (bool, bool) {
+    let kept = |r: &Vec<model::Cell>| {
+        let mut paras = r.iter().flat_map(|c| c.blocks.iter()).filter_map(|b| match b {
+            FBlock::Para(p) => Some(p),
+            FBlock::Table(_) => None,
+        });
+        let mut any = false;
+        paras.all(|p| {
+            any = true;
+            p.keep_next
+        }) && any
+    };
+    let n = t.rows.len();
+    let cant_split = t.extra.as_ref().is_some_and(|x| (0..n).all(|r| x.keep_rows.get(r) == Some(&true)));
+    let no_split = n >= 2 && cant_split && t.rows.iter().take(n - 1).all(kept);
+    let keep_next = t.rows.last().is_some_and(kept);
+    (no_split, keep_next)
+}
+
+/// The `style:table-properties` attributes for a table's flow (see [`table_flow`]).
+pub(in crate::odt) fn table_flow_attrs((no_split, keep_next): (bool, bool)) -> String {
+    let mut a = String::new();
+    if no_split {
+        a.push_str(" style:may-break-between-rows=\"false\"");
+    }
+    if keep_next {
+        a.push_str(" fo:keep-with-next=\"always\"");
+    }
+    a
 }
 
 /// Separates a cell style's `style:table-cell-properties` attributes from its content (a
@@ -156,6 +194,7 @@ impl Writer {
         let first = t.rows.first().and_then(|r| r.first()).and_then(|c| c.blocks.first());
         self.table_spaces.push(t.extra.as_ref().map(|x| x.space).unwrap_or_default());
         self.table_breaks.push(matches!(first, Some(FBlock::Para(p)) if p.page_break));
+        self.table_flows.push(table_flow(t));
         self.table_starts.push(self.master.take());
         let tn = format!("{}{}", self.prefix, self.tables.len());
         out.push_str(&format!("<table:table table:name=\"Table{tn}\" table:style-name=\"Table{tn}\">"));
