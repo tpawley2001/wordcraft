@@ -1721,3 +1721,63 @@ fn picture_and_shape_size_fields_show_unit_hints() {
         assert!(h.query_by_label_contains(expected).is_some(), "{tab} W: hover tooltip shows unit hint");
     }
 }
+
+/// #2718: a kind picked from the Home › Borders menu is applied and becomes the split button's:
+/// the button is named for that kind and applies it on a click. Bottom until a kind is picked;
+/// Horizontal Line isn't a kind and leaves the button alone; an unknown kind falls back to Bottom.
+#[test]
+fn borders_button_applies_the_last_border_picked() {
+    use super::home::border_button;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    assert_eq!(border_button(&app.canvas.last_border), ("Bottom Border", json!({"kind": "bottom"})));
+    app.run("view.commentsPane", json!({"value": false})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1600.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    let top = |app: &WordApp| {
+        let b = app.session.doc.para_at(&app.session.sel.focus).and_then(|p| p.props.borders);
+        b.and_then(|b| b.top).is_some_and(|t| t.is_visible())
+    };
+    let options = |name: &str| crate::i18n::fmt(tl!("{name} options"), &[("name", tl!(name))]);
+
+    h.get_by_role_and_label(Role::Button, &options("Bottom Border")).click();
+    h.run_steps(3);
+    h.get_by_label_contains("Top Border").click();
+    h.run_steps(3);
+    assert_eq!(h.state().canvas.last_border, "top");
+    assert!(top(h.state()), "picking Top Border from the menu applies it");
+    assert_eq!(border_button(&h.state().canvas.last_border), ("Top Border", json!({"kind": "top"})));
+
+    // Clicking the Borders button's face repeats Top Border (toggling it off).
+    h.get_by_role_and_label(Role::Button, "Top Border").click();
+    h.run_steps(3);
+    assert!(!top(h.state()), "clicking the Borders button repeats the last border kind");
+    assert_eq!(h.state().canvas.last_border, "top");
+
+    // Horizontal Line leaves the remembered border kind unchanged.
+    h.get_by_role_and_label(Role::Button, &options("Top Border")).click();
+    h.run_steps(3);
+    h.get_by_label_contains("Horizontal Line").click();
+    h.run_steps(3);
+    assert_eq!(h.state().canvas.last_border, "top");
+
+    assert_eq!(border_button("junk"), ("Bottom Border", json!({"kind": "bottom"})));
+}
+
+/// #2718: the kind last picked survives switching to another document, like the Shading colour.
+#[test]
+fn the_last_border_survives_showing_another_document() {
+    let mut canvas = crate::canvas::CanvasState::default();
+    canvas.last_border = "left".into();
+    canvas.show_other_document(false);
+    assert_eq!(canvas.last_border, "left");
+}

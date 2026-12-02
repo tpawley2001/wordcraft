@@ -870,7 +870,7 @@ fn split_buttons_are_disabled_with_no_document() {
     assert!(!a.has_document());
     let mut h = harness(a);
     h.run_steps(4);
-    for tip in ["Underline", "Text Highlight Color", "Font Color", "Bullets", "Numbering", "Shading", "Borders"] {
+    for tip in ["Underline", "Text Highlight Color", "Font Color", "Bullets", "Numbering", "Shading", "Bottom Border"] {
         let node = h.query_by_role_and_label(Role::Button, tip);
         assert!(node.is_some_and(|n| n.accesskit_node().is_disabled()), "{tip} is greyed out with no document");
     }

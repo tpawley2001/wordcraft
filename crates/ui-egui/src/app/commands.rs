@@ -139,6 +139,7 @@ impl WordApp {
             return r;
         }
         let applied = applied_font(id, &params);
+        let border = crate::ribbon::applied_border(id, &params);
         let before = self.session.sel.clone();
         let r = self.execute_user(id, params);
         // Find goes to a match to show it, by button or shortcut alike (#5017).
@@ -151,6 +152,9 @@ impl WordApp {
         }
         if let (Ok(_), Some(name)) = (&r, applied) {
             push_recent_font(&mut self.ui.recent_fonts, &name);
+        }
+        if let (Ok(_), Some(kind)) = (&r, border) {
+            self.canvas.last_border = kind.to_string();
         }
         if id == "insert.picture" {
             self.wrap_inserted_picture(&r);
