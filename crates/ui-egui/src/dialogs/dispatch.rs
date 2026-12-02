@@ -1387,8 +1387,7 @@ fn word_count_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     {
         *stats = v;
     }
-    let (ok, cancel) = buttons(ui, tl!("Close"));
-    ok || cancel
+    super::chrome::read_only_close(ui)
 }
 
 fn zoom_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
@@ -1815,7 +1814,7 @@ fn about_dialog(ui: &mut Ui, d: &mut Dialog, pirate_speak: bool) -> bool {
         }
     }
     // One Close button: About has nothing to cancel.
-    super::chrome::close_button(ui)
+    super::chrome::read_only_close(ui)
 }
 
 fn discard_recovery_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
@@ -1949,11 +1948,11 @@ fn insert_merge_field_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> 
         });
     }
     ui.horizontal(|ui| {
-        ui.label(tl!("Field:"));
-        ui.text_edit_singleline(field);
+        let name = ui.label(tl!("Field:"));
+        ui.text_edit_singleline(field).labelled_by(name.id);
     });
-    let (ok, cancel) = buttons(ui, tl!("Insert"));
-    if ok && !field.trim().is_empty() {
+    let (ok, cancel) = super::chrome::buttons_when(ui, tl!("Insert"), !field.trim().is_empty());
+    if ok {
         let _ = app.run("mailings.insertField", json!({"field": field.trim()}));
         return true;
     }
@@ -2239,8 +2238,8 @@ fn field_code_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if !message.is_empty() {
         ui.label(egui::RichText::new(message.as_str()).small().weak());
     }
-    let (ok, cancel) = buttons(ui, tl!("OK"));
-    if ok && !code.trim().is_empty() {
+    let (ok, cancel) = super::chrome::buttons_when(ui, tl!("OK"), !code.trim().is_empty());
+    if ok {
         let r = if *edit { app.run("fields.setCode", json!({"code": code.trim()})) } else { app.run("insert.field", json!({"instr": code.trim()})) };
         match r {
             Ok(_) => return true,
@@ -2294,14 +2293,14 @@ fn find_recipient_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool
         return false;
     };
     ui.horizontal(|ui| {
-        ui.label(tl!("Find:"));
-        ui.text_edit_singleline(text);
+        let name = ui.label(tl!("Find:"));
+        ui.text_edit_singleline(text).labelled_by(name.id);
     });
     if !message.is_empty() {
         ui.label(egui::RichText::new(message.as_str()).small().weak());
     }
-    let (ok, cancel) = buttons(ui, tl!("Find"));
-    if ok && !text.trim().is_empty() {
+    let (ok, cancel) = super::chrome::buttons_when(ui, tl!("Find"), !text.trim().is_empty());
+    if ok {
         match app.run("mailings.findRecipient", json!({"text": text.trim()})) {
             Ok(_) => return true,
             Err(e) => *message = e,
@@ -2561,8 +2560,7 @@ fn match_fields_dialog(ui: &mut Ui, d: &mut Dialog) -> bool {
             }
         });
     }
-    let (ok, cancel) = buttons(ui, tl!("Close"));
-    ok || cancel
+    super::chrome::read_only_close(ui)
 }
 
 /// Commands Search leaves out: they need a parameter it can't give (which Language pack), and
@@ -2585,8 +2583,7 @@ fn check_errors_dialog(ui: &mut Ui, d: &mut Dialog) -> bool {
     }
     ui.add_space(4.0);
     ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Recipients: {count}"), &[("count", &records.to_string())])).weak());
-    let (ok, cancel) = buttons(ui, tl!("Close"));
-    ok || cancel
+    super::chrome::read_only_close(ui)
 }
 
 /// File › Info › Convert: OK upgrades the document to the current layout mode.

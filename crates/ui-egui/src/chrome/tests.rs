@@ -239,7 +239,8 @@ fn status_bar_names_the_actual_part_being_edited() {
         out.textures_delta.clear();
         let update = out.platform_output.accesskit_update.take().unwrap();
         for prefix in ["Editing footnote", "Editing endnote", "Editing header/footer"] {
-            if update.nodes.iter().any(|(_, node)| node.label().is_some_and(|l| l == prefix)) {
+            // egui puts a Label's text in `value`, everything else's in `label`.
+            if update.nodes.iter().any(|(_, node)| node.label().or_else(|| node.value()) == Some(prefix)) {
                 return prefix.to_string();
             }
         }
@@ -708,7 +709,7 @@ fn labelled_scaled(a: &mut WordApp, width: f32, scale: f32, draw: fn(&mut WordAp
     update
         .nodes
         .iter()
-        .filter_map(|(_, node)| Some((node.label()?.to_string(), node.bounds()?)))
+        .filter_map(|(_, node)| Some((node.label().or_else(|| node.value())?.to_string(), node.bounds()?)))
         .filter(|(_, b)| b.width() > 0.0)
         .map(|(l, b)| (l, b.x0, b.x1))
         .collect()
@@ -790,7 +791,7 @@ fn title_bar_controls_never_overlap_when_search_is_active_in_a_narrow_window() {
             let nodes: Vec<(String, f64, f64)> = update
                 .nodes
                 .iter()
-                .filter_map(|(_, node)| Some((node.label()?.to_string(), node.bounds()?)))
+                .filter_map(|(_, node)| Some((node.label().or_else(|| node.value())?.to_string(), node.bounds()?)))
                 .filter(|(_, b)| b.width() > 0.0)
                 .map(|(l, b)| (l, b.x0, b.x1))
                 .collect();
@@ -993,7 +994,7 @@ fn status_bar_texts_never_overlap_controls_on_cache_miss_with_single_pass() {
             let nodes: Vec<(String, f64, f64)> = update
                 .nodes
                 .iter()
-                .filter_map(|(_, node)| Some((node.label()?.to_string(), node.bounds()?)))
+                .filter_map(|(_, node)| Some((node.label().or_else(|| node.value())?.to_string(), node.bounds()?)))
                 .filter(|(_, b)| b.width() > 0.0)
                 .map(|(l, b)| (l, b.x0, b.x1))
                 .collect();
@@ -1091,4 +1092,39 @@ fn tab_skips_a_disabled_quick_access_command() {
     assert!(!seen.contains(&Some(undo)), "the disabled Undo took the focus");
     a.run("text.insert", json!({"text": "Hello"})).unwrap();
     assert!(tabbed(&mut a).contains(&Some(undo)), "Undo, now enabled, is reached with Tab");
+}
+
+/// A one-word document reads "1 word", not "1 words" — and a selection still reads
+/// "<selected> of <total> words" once there is more than one (#3881).
+#[test]
+fn a_one_word_document_is_counted_in_the_singular() {
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+    assert_eq!(status_count_text(StatusCount::Words, 1, None), "1 word");
+    assert_eq!(status_count_text(StatusCount::Words, 1, Some(1)), "1 word", "selecting the only word keeps the singular");
+    assert_eq!(status_count_text(StatusCount::Words, 3, None), "3 words");
+    assert_eq!(status_count_text(StatusCount::Words, 3, Some(3)), "3 of 3 words");
+}
+
+/// Status-bar text with nothing behind it is a label, so assistive technology doesn't offer a
+/// note like "Editing footnote" as something to press (#3881).
+#[test]
+fn the_status_bar_notes_are_labels_not_buttons() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{By, Queryable};
+
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    a.run("text.insert", json!({"text": "Body"})).unwrap();
+    a.run("references.footnote", json!({})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    let by = |role| By::new().role(role).label("Editing footnote");
+    assert_eq!(h.query_all(by(Role::Label)).count(), 1, "the note is plain text");
+    assert_eq!(h.query_all(by(Role::Button)).count(), 0, "and not something to press");
 }

@@ -459,7 +459,8 @@ pub fn title_bar(app: &mut WordApp, ui: &mut Ui) {
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Account")));
                         let initials: String = app.session.user_initials().chars().take(2).collect();
                         ui.painter().text(r.center(), Align2::CENTER_CENTER, initials, semibold(10.5), t.on_accent);
-                        if resp.on_hover_text(format!("{} — set your name in File › Options", app.session.author)).clicked() {
+                        let hint = crate::i18n::fmt(tl!("{author} — set your name in File › Options"), &[("author", &app.session.author)]);
+                        if resp.on_hover_text(hint).clicked() {
                             let _ = app.run("ui.backstage", json!({"value": true, "page": "options", "pane": "general"}));
                         }
                         ui.add_space(8.0);
@@ -485,11 +486,14 @@ pub fn title_bar(app: &mut WordApp, ui: &mut Ui) {
             let w = text_width(ui.painter(), &shown, &font, track, t.text);
             if available > 24.0 {
                 let rect = Rect::from_center_size(pos2(cx, full.center().y), vec2(w + 8.0, control_h));
-                let response = ui.interact(rect, ui.scope_id().with("document_name"), Sense::click()).on_hover_text(tl!("Rename Document"));
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
-                focus_ring(ui, rect, &response, &t);
-                if response.clicked() {
-                    let _ = app.run("file.rename", json!({}));
+                // No document open (#1129): the app's name is not a document to rename.
+                if app.has_document() {
+                    let response = ui.interact(rect, ui.scope_id().with("document_name"), Sense::click()).on_hover_text(tl!("Rename Document"));
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
+                    focus_ring(ui, rect, &response, &t);
+                    if response.clicked() {
+                        let _ = app.run("file.rename", json!({}));
+                    }
                 }
 
                 paint_text(
@@ -868,8 +872,11 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         row_right - controls_w.unwrap_or(CONSERVATIVE_CONTROLS_W)
                     };
                     // A status item: its text, after an icon when it has one (one click target);
-                    // `None` when it doesn't fit before the controls and is left out.
-                    let st_icon = |ui: &mut Ui, icon: Option<&str>, s: &str| -> Option<egui::Response> {
+                    // `None` when it doesn't fit before the controls and is left out. A `note` has
+                    // no action behind it (#3881): plain text to assistive technology, no focus
+                    // ring and not a keyboard stop; it still takes a right-click for Customize
+                    // Status Bar, as the rest of the bar does.
+                    let st_item = |ui: &mut Ui, icon: Option<&str>, s: &str, note: bool| -> Option<egui::Response> {
                         let font = TypeRung::Caption.regular();
                         let track = TypeRung::Caption.tracking();
                         let w = text_width(ui.painter(), s, &font, track, t.text_dim);
@@ -882,7 +889,8 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         if !fits {
                             return None;
                         }
-                        let (r, resp) = ui.allocate_exact_size(vec2(lead + w + 1.0, TypeRung::Caption.line_height()), Sense::click());
+                        let sense = if note { Sense::CLICK } else { Sense::click() };
+                        let (r, resp) = ui.allocate_exact_size(vec2(lead + w + 1.0, TypeRung::Caption.line_height()), sense);
                         if let Some(icon) = icon {
                             let ir = Rect::from_min_size(pos2(crate::rtl::lead_left(rtl, r, 0.0, 13.0), r.center().y - 6.5), vec2(13.0, 13.0));
                             icons::paint(ui.painter(), ir, icon, t.icon, t.accent);
@@ -898,12 +906,18 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         } else {
                             paint_text(ui.painter(), pos2(r.min.x, r.min.y), Align2::LEFT_TOP, s, &font, track, t.text_dim);
                         }
-                        // Around the text, which fills the control.
-                        focus_ring_with(ui, r.expand(2.0), &resp, 3, t.focus);
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s));
+                        if note {
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, s));
+                        } else {
+                            // Around the text, which fills the control.
+                            focus_ring_with(ui, r.expand(2.0), &resp, 3, t.focus);
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s));
+                        }
                         Some(resp)
                     };
-                    let st = |ui: &mut Ui, s: &str| st_icon(ui, None, s);
+                    let st_icon = |ui: &mut Ui, icon: Option<&str>, s: &str| st_item(ui, icon, s, false);
+                    let st = |ui: &mut Ui, s: &str| st_item(ui, None, s, false);
+                    let note = |ui: &mut Ui, s: &str| st_item(ui, None, s, true);
                     // F6 brings the keyboard to the status bar at its first control.
                     let mut f6 = false;
                     let mut first = |app: &mut WordApp, ui: &Ui, id: egui::Id| {
@@ -976,7 +990,7 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                             Some(PartKind::Endnote) => tl!("Editing endnote"),
                             _ => tl!("Editing header/footer"),
                         };
-                        if let Some(r) = st(ui, label) {
+                        if let Some(r) = note(ui, label) {
                             status_items::customize_menu(app, &r);
                         }
                     }
@@ -1007,7 +1021,7 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                     }
                     if shown(app, StatusItem::TrackChanges)
                         && app.session.doc.settings.track_changes
-                        && let Some(r) = st(ui, tl!("Track Changes: On"))
+                        && let Some(r) = note(ui, tl!("Track Changes: On"))
                     {
                         status_items::customize_menu(app, &r);
                     }
@@ -1078,9 +1092,15 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         // left don't shift as the percentage gains or loses digits (#1975).
                         let zslot = text_width(ui.painter(), "000%", &zfont, ztrack, t.text_dim) + 4.0;
                         if shown(app, StatusItem::Zoom) {
-                            let (zr, zresp) = ui.allocate_exact_size(vec2(zw.max(zslot) + 1.0, TypeRung::Caption.line_height()), Sense::click());
+                            // Read Mode's percentage only reports the size: it opens no dialog there (#3881).
+                            let sense = if reading { Sense::CLICK } else { Sense::click() };
+                            let (zr, zresp) = ui.allocate_exact_size(vec2(zw.max(zslot) + 1.0, TypeRung::Caption.line_height()), sense);
                             paint_text(ui.painter(), pos2(zr.max.x - 1.0, zr.min.y), Align2::RIGHT_TOP, &ztxt, &zfont, ztrack, t.text_dim);
-                            focus_ring_with(ui, zr.expand(2.0), &zresp, 3, t.focus);
+                            if reading {
+                                zresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &ztxt));
+                            } else {
+                                focus_ring_with(ui, zr.expand(2.0), &zresp, 3, t.focus);
+                            }
                             status_items::customize_menu(app, &zresp);
                             if zresp.clicked() && !reading {
                                 let _ = app.run("ui.dialog", json!({ "name": "zoom" }));
@@ -1322,9 +1342,11 @@ impl WordApp {
 }
 
 /// The status bar's count line (#2797): the whole document's `total`, or "selected of total" when
-/// part of it is selected, worded as the Word Count dialog words the same counts.
+/// part of it is selected, worded as the Word Count dialog words the same counts. A one-word
+/// document says `1 word`, not `1 words` (#3881).
 pub(crate) fn status_count_text(unit: StatusCount, total: usize, selected: Option<usize>) -> String {
     match (unit, selected) {
+        (StatusCount::Words, _) if total == 1 => crate::i18n::fmt(tl!("{words} word"), &[("words", &total.to_string())]),
         (StatusCount::Words, None) => crate::i18n::fmt(tl!("{words} words"), &[("words", &total.to_string())]),
         (StatusCount::Words, Some(n)) => {
             crate::i18n::fmt(tl!("{selected} of {words} words"), &[("selected", &n.to_string()), ("words", &total.to_string())])
