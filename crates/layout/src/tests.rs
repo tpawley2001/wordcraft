@@ -120,6 +120,7 @@ mod form_field_shading;
 mod frame_page_break;
 mod french_caps;
 mod grid;
+mod grid_adjust_right_ind;
 mod grid_at_least;
 mod grid_char_indent_pitch;
 mod grid_char_indents;
