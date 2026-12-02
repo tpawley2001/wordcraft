@@ -2425,8 +2425,6 @@ pub(crate) fn list_level_rects(
     layout.label_rects_matching(&targets)
 }
 
-/// A picked list level (#4282): a light wash over every item at that level, so a drag's target
-/// is visible before it starts. The selection, when there is one, draws over it.
 /// Find › Reading Highlight, or the Navigation pane's matches. Their places are the document's,
 /// not the preview's. The match the selection is on stands out from the rest.
 fn find_marks(app: &mut WordApp, painter: &egui::Painter, rects: &[Rect], layout: &DocLayout, scale: f32, t: &Tokens) {
@@ -2447,6 +2445,8 @@ fn find_marks(app: &mut WordApp, painter: &egui::Painter, rects: &[Rect], layout
     }
 }
 
+/// A picked list level (#4282): a light wash over every item at that level, so a drag's target
+/// is visible before it starts. The selection, when there is one, draws over it.
 fn list_level_wash(app: &WordApp, painter: &egui::Painter, rects: &[Rect], layout: &DocLayout, scale: f32, t: &Tokens) {
     if preview_sel(app).is_some() {
         return;
