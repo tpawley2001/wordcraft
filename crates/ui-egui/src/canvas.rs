@@ -1926,6 +1926,8 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
     {
         crate::mini_toolbar::show(app, ui.ctx(), sel, out.inner_rect);
     }
+    // Layout Options beside the selected picture (#6184).
+    crate::picture_layout::show(app, ui.ctx(), layout, &rects, out.inner_rect);
     if app.session.view.read_mode {
         // Fixed navigation chrome, independent of the horizontally moving columns.
         let step = app.canvas.read_page_w * app.canvas.scale + GAP;
