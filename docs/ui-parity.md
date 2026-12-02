@@ -326,6 +326,8 @@ UI, save and fresh-reopen controls compare with unchanged main. Native desktop i
 and Microsoft Word were not tested; readiness estimates are unchanged.
 ## Revision history
 
+> 2026-12-02 · trivial · A selected picture has a Layout Options button beside its top corner (its turned bounds, inside the document area) that opens the Wrap Text choices: the seven wrapping styles, Move with Text / Fix Position on Page and Set as Default Layout, each the ribbon's own command, so the picture stays selected and a choice is one undo step. It follows zoom, turning and scrolling, closes with Escape or when the picture is no longer selected, and isn't shown in Crop, Read Mode, behind a dialog or for an offscreen picture. A click on a Behind Text picture where no text covers it now selects it in the body too, as in a header or footer (from storytold/wordcraft#6184)
+
 > 2026-11-27 · trivial · P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.
 
 > 2026-11-22 · trivial · P1001: Fill Effects › Gradient has One color / Two colors, Transparency From and To, and the six shading styles with their variants; From corner and From center are rectangular path gradients (`design.pageFill` `shape`, `focus`). Readiness estimates unchanged.
