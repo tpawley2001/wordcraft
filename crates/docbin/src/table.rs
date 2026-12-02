@@ -6,7 +6,8 @@ use std::sync::Arc;
 use wordcraft_doc::Rgb;
 use wordcraft_doc::para::{Anchor, FloatAlign, InlineObject, OBJ, Paragraph};
 use wordcraft_doc::props::{
-    Align, Border, Borders, CellProps, HeightRule, ParaProps, RowProps, TableFloat, TableLook, TableProps, TextDirection, TextFrame, VAlign, VMerge,
+    Align, Border, Borders, CellDiagonals, CellProps, HeightRule, ParaProps, RowProps, TableFloat, TableLook, TableProps, TextDirection, TextFrame,
+    VAlign, VMerge,
 };
 use wordcraft_doc::table::{Cell, Row, Table};
 use wordcraft_doc::{Block, Blocks, para_block};
@@ -157,6 +158,9 @@ pub(crate) struct RowInfo {
     /// Each cell's own borders [top, left, bottom, right]: the TC80s of `sprmTDefTable`, then
     /// `sprmTSetBrc80` / `sprmTSetBrc` in order. One slot per defined cell (below MAX_COLS).
     cell_borders: Vec<[Option<Border>; 4]>,
+    /// Each cell's diagonals [top-left to bottom-right, top-right to bottom-left], from bits 0x10
+    /// and 0x20 of `sprmTSetBrc80` / `sprmTSetBrc`, in order. Grows to the highest cell set.
+    cell_diagonals: Vec<[Option<Border>; 2]>,
     /// Turned cells: the text flow of the `sprmTDefTable` TC80s, then `sprmTTextFlow`.
     text_flow: Vec<(u8, TextDirection)>,
     /// Floating-table sprms from the TAP, as the paragraph frame sprm (opcode) each matches.
@@ -369,8 +373,8 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
                 // And each cell's own borders.
                 r.cell_borders = def_table_borders(prl.operand);
             }
-            T_SET_BRC_80 => apply_set_brc(&mut r.cell_borders, prl.operand, 7, fmt::brc80),
-            T_SET_BRC => apply_set_brc(&mut r.cell_borders, prl.operand, 11, brc8),
+            T_SET_BRC_80 => apply_set_brc(&mut r.cell_borders, &mut r.cell_diagonals, prl.operand, 7, fmt::brc80),
+            T_SET_BRC => apply_set_brc(&mut r.cell_borders, &mut r.cell_diagonals, prl.operand, 11, brc8),
             T_CELL_BRC_TYPE => brc_types.push(prl.operand),
             T_TEXT_FLOW => apply_text_flow_sprm(&mut r.text_flow, prl.operand),
             T_TLP => r.look = tlp_look(prl.operand).or(r.look),
@@ -1047,6 +1051,10 @@ fn build_row(mut cells: Vec<Cell>, info: &RowInfo) -> Row {
         {
             c.props.borders = Some(Borders { top: *top, left: *left, bottom: *bottom, right: *right, ..Default::default() });
         }
+        if let Some([tl2br, tr2bl]) = info.cell_diagonals.get(usize::from(i)) {
+            let shown = |b: &Option<Border>| b.filter(Border::is_visible);
+            c.props.diagonals = CellDiagonals { tl2br: shown(tl2br), tr2bl: shown(tr2bl) };
+        }
         if let Some((_, m)) = info.cell_padding.iter().find(|(k, _)| *k == i) {
             c.props.partial_margins = Some(*m);
         }
@@ -1257,20 +1265,43 @@ fn def_table_borders(operand: &[u8]) -> Vec<[Option<Border>; 4]> {
 }
 
 /// Apply a `sprmTSetBrc80` / `sprmTSetBrc` operand: cb (MUST be `cb`), itcFirst, itcLim,
-/// bordersToApply (0x01 top, 0x02 left, 0x04 bottom, 0x08 right), then the border, read by
-/// `read`. It replaces those sides of cells itcFirst..itcLim (clamped to the row's cells). A
-/// wrong cb, an empty range or a truncated operand changes nothing.
-fn apply_set_brc(cells: &mut [[Option<Border>; 4]], operand: &[u8], cb: u8, read: fn(&[u8]) -> Option<Border>) {
+/// bordersToApply (0x01 top, 0x02 left, 0x04 bottom, 0x08 right, 0x10 top-left to bottom-right
+/// diagonal, 0x20 top-right to bottom-left diagonal), then the border, read by `read`. It
+/// replaces those sides and diagonals of cells itcFirst..itcLim (the sides clamped to the row's
+/// cells, the diagonals to MAX_COLS). A wrong cb, an empty range or a truncated operand changes
+/// nothing.
+fn apply_set_brc(
+    cells: &mut [[Option<Border>; 4]],
+    diagonals: &mut Vec<[Option<Border>; 2]>,
+    operand: &[u8],
+    cb: u8,
+    read: fn(&[u8]) -> Option<Border>,
+) {
     let [c, first, lim, apply, brc @ ..] = operand else { return };
     if *c != cb || first >= lim || brc.len() < usize::from(cb) - 3 {
         return;
     }
     let Some(border) = read(brc) else { return };
-    let lim = usize::from(*lim).min(cells.len());
-    for cell in cells.get_mut(usize::from(*first)..lim).unwrap_or(&mut []) {
+    let first = usize::from(*first);
+    let edge_lim = usize::from(*lim).min(cells.len());
+    for cell in cells.get_mut(first..edge_lim).unwrap_or(&mut []) {
         for (k, side) in cell.iter_mut().enumerate() {
             if apply & (1 << k) != 0 {
                 *side = Some(border);
+            }
+        }
+    }
+    if apply & 0x30 == 0 {
+        return;
+    }
+    let diag_lim = usize::from(*lim).min(MAX_COLS);
+    if diagonals.len() < diag_lim {
+        diagonals.resize(diag_lim, [None; 2]);
+    }
+    for cell in diagonals.get_mut(first..diag_lim).unwrap_or(&mut []) {
+        for (k, diagonal) in cell.iter_mut().enumerate() {
+            if apply & (0x10 << k) != 0 {
+                *diagonal = Some(border);
             }
         }
     }
