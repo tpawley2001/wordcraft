@@ -667,6 +667,56 @@ fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
     attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 
+/// Which of a run's languages a language tag sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LangSlot {
+    Latin,
+    /// Complex script: right-to-left languages.
+    Bidi,
+    EastAsian,
+}
+
+/// Longest language tag read.
+const MAX_LANG_TAG: usize = 63;
+
+/// `v` as a language tag (BCP 47 shape: letters and digits in `-`-separated subtags; `_` read as
+/// `-`), a language and region (`fr-FR`) in their usual case, with the slot it belongs to; `None`
+/// when it isn't one.
+fn lang_tag(v: &str) -> Option<(String, LangSlot)> {
+    let v = v.trim();
+    if v.is_empty() || v.len() > MAX_LANG_TAG || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let parts: Vec<&str> = v.split(['-', '_']).collect();
+    if parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    let tag = match parts.as_slice() {
+        [l, r] if l.len() <= 3 && l.bytes().all(|b| b.is_ascii_alphabetic()) && r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic()) => {
+            format!("{}-{}", l.to_ascii_lowercase(), r.to_ascii_uppercase())
+        }
+        _ => parts.join("-"),
+    };
+    let primary = parts.first().map(|p| p.to_ascii_lowercase()).unwrap_or_default();
+    let slot = match primary.as_str() {
+        "ar" | "he" | "iw" | "fa" | "ur" | "yi" | "syr" | "dv" | "ps" | "sd" | "ug" => LangSlot::Bidi,
+        "zh" | "ja" | "ko" => LangSlot::EastAsian,
+        _ => LangSlot::Latin,
+    };
+    Some((tag, slot))
+}
+
+/// The language an element's `xml:lang` (which wins, as in XHTML) or `lang` gives its text:
+/// `Some(None)` for an empty one (unknown: the document's), `None` when it gives none or one that
+/// isn't a language tag.
+fn lang_attr(attrs: &[(String, String)]) -> Option<Option<(String, LangSlot)>> {
+    let v = attr(attrs, "xml:lang").or_else(|| attr(attrs, "lang"))?;
+    if v.trim().is_empty() {
+        return Some(None);
+    }
+    lang_tag(v).map(Some)
+}
+
 impl<'r> Builder<'r> {
     pub(super) fn new(images: ImageLoader<'r>, page: bool) -> Builder<'r> {
         Builder {
@@ -1271,10 +1321,43 @@ impl<'r> Builder<'r> {
         if kind == ElKind::Pre {
             preserve = true;
         }
+        // The root's language is the document's (`start`); any other element's is its text's,
+        // in the slot the language belongs to. An empty one is unknown: the document's.
+        if name != "html" {
+            match lang_attr(attrs) {
+                Some(Some((tag, slot))) => {
+                    let x = fmt.extra.get_or_insert_with(Default::default);
+                    match slot {
+                        LangSlot::Bidi => x.lang_bidi = Some(tag.into()),
+                        LangSlot::EastAsian => x.lang_ea = Some(tag.into()),
+                        LangSlot::Latin => x.lang = Some(tag),
+                    }
+                }
+                Some(None) => {
+                    if let Some(x) = fmt.extra.as_deref_mut() {
+                        (x.lang, x.lang_bidi, x.lang_ea) = (None, None, None);
+                    }
+                    if fmt.extra.as_deref().is_some_and(|x| *x == Default::default()) {
+                        fmt.extra = None;
+                    }
+                }
+                None => {}
+            }
+        }
         ElementStyle { fmt, align, preserve, page_break, page_break_after }
     }
 
     pub(super) fn start(&mut self, name: &str, attrs: &[(String, String)], self_close: bool) {
+        if name == "html"
+            && let Some(Some((tag, slot))) = lang_attr(attrs)
+        {
+            let m = &mut self.meta;
+            *match slot {
+                LangSlot::Bidi => &mut m.lang_bidi,
+                LangSlot::EastAsian => &mut m.lang_ea,
+                LangSlot::Latin => &mut m.lang,
+            } = Some(tag);
+        }
         if self.start_head_metadata(name, attrs) {
             return;
         }

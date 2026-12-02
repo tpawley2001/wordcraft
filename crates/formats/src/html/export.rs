@@ -65,9 +65,58 @@ fn text_html(t: &str, at_start: bool) -> String {
     o
 }
 
+/// What the text being written already has for its language: the `<html lang>` (`root`), and
+/// the document's languages (Latin, complex script, East Asian), which text without one of its
+/// own has.
+#[derive(Default)]
+struct LangCtx {
+    root: Option<String>,
+    defaults: [Option<String>; 3],
+}
+
+/// Which of a run's languages its text is in: 0 Latin, 1 complex script (right-to-left letters),
+/// 2 East Asian (kana, CJK ideographs, Hangul); the first such letter decides.
+fn text_slot(text: &str) -> usize {
+    for c in text.chars() {
+        if wordcraft_doc::bidi::is_rtl_script(c) {
+            return 1;
+        }
+        if matches!(u32::from(c), 0x1100..=0x11FF | 0x3040..=0x30FF | 0x3130..=0x318F | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
+        {
+            return 2;
+        }
+    }
+    0
+}
+
+/// A language tag as compared: case aside, `_` as `-`.
+fn same_tag(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes().zip(b.bytes()).all(|(x, y)| (if x == b'_' { b'-' } else { x }).eq_ignore_ascii_case(&if y == b'_' { b'-' } else { y }))
+}
+
+impl LangCtx {
+    /// The `lang` attribute (with its leading space) text `text` formatted `f` needs: HTML gives
+    /// text one language, so the one of its text's slot, when it isn't the root's already.
+    fn attr(&self, f: &Fmt, text: &str) -> String {
+        let slot = text_slot(text);
+        let x = f.extra.as_deref();
+        let own = match slot {
+            1 => x.and_then(|x| x.lang_bidi.as_deref()),
+            2 => x.and_then(|x| x.lang_ea.as_deref()),
+            _ => x.and_then(|x| x.lang.as_deref()),
+        };
+        match own.or_else(|| self.defaults.get(slot).and_then(|d| d.as_deref())) {
+            Some(t) if !t.is_empty() && !self.root.as_deref().is_some_and(|r| same_tag(r, t)) => format!(" lang=\"{}\"", esc(t)),
+            _ => String::new(),
+        }
+    }
+}
+
 /// The tags that carry `f`'s character formatting: what opens them, and what closes them
-/// (innermost last, so the closes are written in reverse).
-fn fmt_tags(f: &Fmt) -> (String, Vec<&'static str>) {
+/// (innermost last, so the closes are written in reverse). `lang` is the text's `lang`
+/// attribute, if it needs one ([`LangCtx::attr`]).
+fn fmt_tags(f: &Fmt, lang: &str) -> (String, Vec<&'static str>) {
     let mut open = String::new();
     let mut close: Vec<&str> = Vec::new();
     // A script or other non-web target is written as plain text (`is_safe_href`).
@@ -113,7 +162,10 @@ fn fmt_tags(f: &Fmt) -> (String, Vec<&'static str>) {
         css.push(format!("font-family:{}", esc(&css_font_name(fam))));
     }
     if !css.is_empty() {
-        open.push_str(&format!("<span style=\"{}\">", css.join(";")));
+        open.push_str(&format!("<span{lang} style=\"{}\">", css.join(";")));
+        close.push("</span>");
+    } else if !lang.is_empty() {
+        open.push_str(&format!("<span{lang}>"));
         close.push("</span>");
     }
     (open, close)
@@ -121,11 +173,15 @@ fn fmt_tags(f: &Fmt) -> (String, Vec<&'static str>) {
 
 /// Inline spans → HTML.
 pub fn inlines_html(inlines: &[Inline]) -> String {
+    inlines_in(inlines, &LangCtx::default())
+}
+
+fn inlines_in(inlines: &[Inline], cx: &LangCtx) -> String {
     let mut o = String::new();
     for i in inlines.iter() {
         match i {
             Inline::Text(t, f) => {
-                let (open, close) = fmt_tags(f);
+                let (open, close) = fmt_tags(f, &cx.attr(f, t));
                 let at_start = o.is_empty();
                 o.push_str(&open);
                 o.push_str(&text_html(t, at_start));
@@ -136,7 +192,7 @@ pub fn inlines_html(inlines: &[Inline]) -> String {
             // A phonetic guide: the base text with its reading in `<rt>` (#1681). HTML ruby has
             // no alignment or size, so the guide's own attributes stay in the document model.
             Inline::Ruby { base, ruby, fmt, .. } => {
-                let (open, close) = fmt_tags(fmt);
+                let (open, close) = fmt_tags(fmt, &cx.attr(fmt, base));
                 let at_start = o.is_empty();
                 o.push_str(&open);
                 o.push_str(&format!("<ruby>{}<rt>{}</rt></ruby>", text_html(base, at_start), text_html(ruby, false)));
@@ -167,7 +223,7 @@ pub fn inlines_html(inlines: &[Inline]) -> String {
             // ASK and SET show nothing (see `model::shows_nothing`).
             Inline::Field { instr, .. } if model::shows_nothing(instr) => {}
             Inline::Field { result, fmt, .. } | Inline::Control { text: result, fmt, .. } => {
-                let (open, close) = fmt_tags(fmt);
+                let (open, close) = fmt_tags(fmt, &cx.attr(fmt, result));
                 let at_start = o.is_empty();
                 o.push_str(&open);
                 o.push_str(&text_html(result, at_start));
@@ -207,13 +263,14 @@ fn shading_css(p: &Para) -> Option<String> {
     p.extra.as_ref().and_then(|x| x.shading).map(|c| format!("background-color:#{}", c.hex()))
 }
 
-/// What HTML keeps of a document: the flow, with paragraph shading (as a background).
+/// What HTML keeps of a document: the flow, with paragraph shading (as a background) and the
+/// text's languages.
 fn html_opts() -> model::FlowOpts {
-    model::FlowOpts { shading: true, ..Default::default() }
+    model::FlowOpts { shading: true, langs: true, ..Default::default() }
 }
 
-fn para_html(p: &Para) -> String {
-    let body = inlines_html(&p.inlines);
+fn para_html(p: &Para, cx: &LangCtx) -> String {
+    let body = inlines_in(&p.inlines, cx);
     let attrs = para_attrs(p);
     match p.kind {
         Kind::Heading(n) => format!("<h{n}{attrs}>{body}</h{n}>", n = n.clamp(1, 6)),
@@ -224,7 +281,7 @@ fn para_html(p: &Para) -> String {
     }
 }
 
-fn table_html(t: &FTable, out: &mut String, depth: usize) {
+fn table_html(t: &FTable, out: &mut String, depth: usize, cx: &LangCtx) {
     out.push_str("<table style=\"border-collapse:collapse\">\n");
     for row in &t.rows {
         out.push_str("<tr>");
@@ -261,10 +318,10 @@ fn table_html(t: &FTable, out: &mut String, depth: usize) {
             }
             out.push_str(&format!("<{tag}{attrs} style=\"{}\">", css.join(";")));
             match single {
-                Some(p) => out.push_str(&inlines_html(&p.inlines)),
+                Some(p) => out.push_str(&inlines_in(&p.inlines, cx)),
                 None => {
                     out.push('\n');
-                    blocks_html(&c.blocks, out, depth + 1);
+                    blocks_html(&c.blocks, out, depth + 1, cx);
                 }
             }
             out.push_str(&format!("</{tag}>"));
@@ -274,13 +331,13 @@ fn table_html(t: &FTable, out: &mut String, depth: usize) {
     out.push_str("</table>\n");
 }
 
-fn blocks_html(blocks: &[FBlock], out: &mut String, depth: usize) {
+fn blocks_html(blocks: &[FBlock], out: &mut String, depth: usize, cx: &LangCtx) {
     let mut i = 0;
     while let Some(b) = blocks.get(i) {
         match b {
             FBlock::Table(t) => {
                 if depth < model::MAX_DEPTH {
-                    table_html(t, out, depth);
+                    table_html(t, out, depth, cx);
                 }
                 i += 1;
             }
@@ -330,7 +387,7 @@ fn blocks_html(blocks: &[FBlock], out: &mut String, depth: usize) {
                         top.li_open = true;
                         top.next = q.list_value.map(|v| v.saturating_add(1));
                     }
-                    let body = inlines_html(&q.inlines);
+                    let body = inlines_in(&q.inlines, cx);
                     let attrs = para_attrs(q);
                     out.push_str(&format!("<li{attrs}>{body}"));
                     i += 1;
@@ -367,14 +424,14 @@ fn blocks_html(blocks: &[FBlock], out: &mut String, depth: usize) {
                     if q.kind != Kind::Quote || q.list.is_some() {
                         break;
                     }
-                    out.push_str(&para_html(&Para { kind: Kind::Normal, ..q.clone() }));
+                    out.push_str(&para_html(&Para { kind: Kind::Normal, ..q.clone() }, cx));
                     out.push('\n');
                     i += 1;
                 }
                 out.push_str("</blockquote>\n");
             }
             FBlock::Para(p) => {
-                out.push_str(&para_html(p));
+                out.push_str(&para_html(p, cx));
                 out.push('\n');
                 i += 1;
             }
@@ -431,7 +488,8 @@ pub fn export(doc: &Document) -> String {
 pub fn export_fragment(doc: &Document, lists: wordcraft_doc::numbering::Counters) -> String {
     let flow = model::from_doc_counting_with(doc, html_opts(), lists);
     let mut out = String::from("<meta charset=\"utf-8\">");
-    blocks_html(&flow.blocks, &mut out, 0);
+    // No `<html lang>` and no document defaults to lean on: only text's own languages.
+    blocks_html(&flow.blocks, &mut out, 0, &LangCtx::default());
     out
 }
 
@@ -452,7 +510,8 @@ pub fn export_flow(flow: &Flow, lang: &str) -> String {
          table{border-collapse:collapse;margin:0.5em 0}\nblockquote{margin:0.5em 2em;font-style:italic;color:#404040}\n\
          pre{background:#f5f5f5;padding:0.5em;font-family:'Courier New',monospace;font-size:10pt}\n</style>\n</head>\n<body>\n",
     );
-    blocks_html(&flow.blocks, &mut out, 0);
+    let cx = LangCtx { root: Some(lang.to_string()), defaults: [m.lang.clone(), m.lang_bidi.clone(), m.lang_ea.clone()] };
+    blocks_html(&flow.blocks, &mut out, 0, &cx);
     out.push_str("</body>\n</html>\n");
     out
 }

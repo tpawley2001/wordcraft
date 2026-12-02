@@ -184,6 +184,16 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
             }
             f.extra = (x != CharProps::default()).then(|| Box::new(x));
         }
+        if opts.langs {
+            // The text's languages (Latin, complex script, East Asian).
+            let e = effective(doc, props);
+            let (lang, lang_bidi, lang_ea) =
+                (e.lang.filter(|l| !l.is_empty()), e.lang_bidi.filter(|l| !l.is_empty()), e.lang_ea.filter(|l| !l.is_empty()));
+            if lang.is_some() || lang_bidi.is_some() || lang_ea.is_some() {
+                let x = f.extra.get_or_insert_with(Default::default);
+                (x.lang, x.lang_bidi, x.lang_ea) = (lang, lang_bidi, lang_ea);
+            }
+        }
         if opts.styles
             && let Some(id) = props.style.as_deref().filter(|id| is_custom_char_style(doc, id))
         {
@@ -1837,6 +1847,9 @@ fn flow_of(doc: &Document, tracked: FlowOpts, counters: Counters) -> Flow {
             keywords: c.keywords.clone(),
             description: c.description.clone(),
             created: c.created.clone(),
+            lang: doc.styles.default_chr.lang.clone().filter(|l| !l.is_empty()),
+            lang_bidi: doc.styles.default_chr.lang_bidi.as_deref().filter(|l| !l.is_empty()).map(String::from),
+            lang_ea: doc.styles.default_chr.lang_ea.as_deref().filter(|l| !l.is_empty()).map(String::from),
         },
     }
 }

@@ -614,6 +614,9 @@ pub struct FlowOpts {
     /// bold, italic, underline, strikethrough, font, size and colour resolved through the
     /// paragraph style, for formats that state a style's formatting on each paragraph (RTF).
     pub style_look: bool,
+    /// Without [`FlowOpts::chars`]: the text's languages (Latin, complex script, East Asian) in
+    /// [`Fmt::extra`], for formats that write a run's language (HTML `lang`).
+    pub langs: bool,
 }
 
 impl FlowOpts {
@@ -1408,6 +1411,11 @@ pub struct Meta {
     pub keywords: String,
     pub description: String,
     pub created: String,
+    /// The document's default languages (Latin, complex script, East Asian), for formats that
+    /// state one for the whole document (HTML `<html lang>`).
+    pub lang: Option<String>,
+    pub lang_bidi: Option<String>,
+    pub lang_ea: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
