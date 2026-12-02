@@ -5971,6 +5971,113 @@ fn paper_layout_fits_whole_printed_pages_to_the_window() {
     assert_eq!(geo.scale, PX_PER_PT, "Column Layout keeps the reading text size");
 }
 
+/// Read Mode › View › Layout › Paper Layout (#7634): every printed page fits the reading area
+/// whole, by the tallest page's height or the widest page's width, whichever is tighter, also when
+/// a landscape section follows a portrait one.
+#[test]
+fn read_mode_pages_fit_the_reading_area() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Portrait")), Default::default());
+    a.run("layout.break", json!({"kind": "nextPage"})).unwrap();
+    a.run("layout.orientation", json!({"value": "landscape"})).unwrap();
+    a.run("view.readMode", json!({})).unwrap();
+    a.run("view.readLayout", json!({"value": "paper"})).unwrap();
+    let layout = a.session.layout();
+    assert!(layout.pages.len() == 2 && layout.pages[0].w < layout.pages[1].w, "a portrait page, then a landscape one");
+    // Room for the pages: a gap round them and the page-turn bar under them.
+    let (gap_w, gap_h) = (2.0 * GAP, 2.0 * GAP + READ_NAV_BAR);
+    for area in [vec2(1400.0, 700.0), vec2(500.0, 900.0)] {
+        let scale = paper_scale(&layout, area);
+        for (i, page) in layout.pages.iter().enumerate() {
+            let (w, h) = (page.w * scale, page.h * scale);
+            assert!(h <= area.y - gap_h + 0.01 && w <= area.x - gap_w + 0.01, "{area:?}: page {i} at {w}×{h} fits");
+        }
+        let (w, h) = layout.pages.iter().fold((0.0_f32, 0.0_f32), |(w, h), p| (w.max(p.w * scale), h.max(p.h * scale)));
+        assert!((area.y - gap_h - h).abs() < 0.01 || (area.x - gap_w - w).abs() < 0.01, "{area:?}: the pages fill the tighter side");
+    }
+}
+
+/// Read Mode shows the pages as they print: their headers and footers aren't faded, as they are
+/// while the body is being edited in Print Layout.
+#[test]
+fn read_mode_pages_show_headers_and_footers_as_printed() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    assert!(page_render_options(&a, false).display.dim_header, "editing the body fades the header");
+    a.run("view.readMode", json!({})).unwrap();
+    a.run("view.readLayout", json!({"value": "paper"})).unwrap();
+    let opts = page_render_options(&a, false);
+    assert!(!opts.display.dim_header && !opts.display.dim_body);
+}
+
+/// The Read Mode window with `a` in it.
+fn reading_window(a: WordApp) -> H {
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(0.25).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 6);
+    h
+}
+
+/// The reading page or column at the left of the window.
+fn shown_reading_page(a: &WordApp) -> usize {
+    let step = a.canvas.read_page_w * a.canvas.scale + GAP;
+    (a.canvas.scroll_offset.x / step).round().max(0.0) as usize
+}
+
+/// Switching Read Mode between its columns and the printed pages keeps the text that was first on
+/// screen in view, both ways.
+#[test]
+fn read_mode_layout_switch_keeps_the_reading_place() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text(&"Reading pages. ".repeat(2000))), Default::default());
+    a.run("view.readMode", json!({})).unwrap();
+    let mut h = reading_window(a);
+    h.state_mut().canvas.read_target_page = Some(12);
+    steps(&mut h, 6);
+    for layout in ["paper", "column"] {
+        let anchor = h.state_mut().canvas.read_first_visible.clone().expect("the first text on screen");
+        h.state_mut().run("view.readLayout", json!({"value": layout})).unwrap();
+        steps(&mut h, 6);
+        let laid = h.state_mut().session.layout();
+        let at = reading_anchor_page(&laid, &anchor).expect("the text is laid out");
+        assert!(at > 0, "{layout}: not back at the start");
+        assert_eq!(shown_reading_page(h.state()), at, "{layout}: the page or column holding the text");
+    }
+}
+
+/// The reading toolbar's Layout picker switches Read Mode to the printed pages and back; while the
+/// pages are shown, Column width, Text size and Line spacing, which are for the columns, are off.
+#[test]
+fn reading_toolbar_layout_picker_shows_the_pages() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text(&"Reading pages. ".repeat(600))), Default::default());
+    a.run("view.readMode", json!({})).unwrap();
+    let mut h = reading_window(a);
+    let disabled = |h: &H, label: &str| h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled();
+    assert!(!disabled(&h, "Column width: Auto"));
+    h.get_by_role_and_label(Role::Button, "Layout: Column Layout").click();
+    steps(&mut h, 3);
+    h.get_by_label("Paper Layout").click();
+    steps(&mut h, 4);
+    assert_eq!(h.state().session.view.read_layout, wordcraft_engine::cmd::view::ReadLayout::Paper);
+    let print = h.state_mut().session.export_layout().pages.len();
+    assert_eq!(h.state_mut().session.layout().pages.len(), print, "the pages as they print");
+    for label in ["Column width: Auto", "Text size: 100%", "Line spacing: Document"] {
+        assert!(disabled(&h, label), "{label} is for the columns");
+    }
+    assert!(!disabled(&h, "Layout: Paper Layout"));
+    h.get_by_role_and_label(Role::Button, "Layout: Paper Layout").click();
+    steps(&mut h, 3);
+    h.get_by_label("Column Layout").click();
+    steps(&mut h, 4);
+    assert_eq!(h.state().session.view.read_layout, wordcraft_engine::cmd::view::ReadLayout::Column);
+    assert!(!disabled(&h, "Column width: Auto"));
+}
+
 /// P0036: the table menu opens Text Direction without cycling the cell or adding history.
 #[test]
 fn table_context_menu_opens_text_direction_dialog() {
