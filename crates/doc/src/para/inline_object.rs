@@ -245,9 +245,6 @@ pub struct GroupChild {
 /// Most members a group keeps (hostile files).
 pub const MAX_GROUP_CHILDREN: usize = 1000;
 
-// Imported groups may nest eight levels below their root. Story traversal uses the same bound.
-const MAX_GROUP_TEXT_BOX_DEPTH: usize = 8;
-
 /// The background fill and outline of a Drawing Canvas (an [`InlineObject::Group`] with `canvas`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -324,48 +321,42 @@ impl InlineObject {
             _ => None,
         }
     }
-    /// The text box stories this object shows, including retained nested group members.
+    /// The text box stories this object shows: a text box's, or its group members' (nested groups
+    /// included at any depth, in member order). At most [`MAX_GROUP_CHILDREN`] members are visited.
     pub fn text_boxes(&self) -> Vec<u32> {
-        fn visit(object: &InlineObject, depth: usize, remaining: &mut usize, out: &mut Vec<u32>) {
+        let mut out = Vec::new();
+        let mut remaining = MAX_GROUP_CHILDREN;
+        let mut todo = vec![self];
+        while let Some(object) = todo.pop() {
             match object {
                 InlineObject::Shape { story: Some(id), .. } => out.push(*id),
-                InlineObject::Group { children, .. } if depth <= MAX_GROUP_TEXT_BOX_DEPTH => {
-                    for child in children {
-                        if *remaining == 0 {
-                            break;
-                        }
-                        *remaining -= 1;
-                        visit(&child.obj, depth + 1, remaining, out);
-                    }
+                InlineObject::Group { children, .. } => {
+                    let take = children.len().min(remaining);
+                    remaining -= take;
+                    todo.extend(children.iter().take(take).rev().map(|c| &c.obj));
                 }
                 _ => {}
             }
         }
-        let mut out = Vec::new();
-        let mut remaining = MAX_GROUP_CHILDREN;
-        visit(self, 0, &mut remaining, &mut out);
         out
     }
-    /// The text box story slots of this object and nested group members, to repoint.
+    /// The text box story slots of this object and its group members (nested groups included at
+    /// any depth, in member order), to repoint. At most [`MAX_GROUP_CHILDREN`] members are visited.
     pub fn text_box_slots(&mut self) -> Vec<&mut Option<u32>> {
-        fn visit<'a>(object: &'a mut InlineObject, depth: usize, remaining: &mut usize, out: &mut Vec<&'a mut Option<u32>>) {
+        let mut out = Vec::new();
+        let mut remaining = MAX_GROUP_CHILDREN;
+        let mut todo = vec![self];
+        while let Some(object) = todo.pop() {
             match object {
                 InlineObject::Shape { story, .. } => out.push(story),
-                InlineObject::Group { children, .. } if depth <= MAX_GROUP_TEXT_BOX_DEPTH => {
-                    for child in children {
-                        if *remaining == 0 {
-                            break;
-                        }
-                        *remaining -= 1;
-                        visit(&mut child.obj, depth + 1, remaining, out);
-                    }
+                InlineObject::Group { children, .. } => {
+                    let take = children.len().min(remaining);
+                    remaining -= take;
+                    todo.extend(children.iter_mut().take(take).rev().map(|c| &mut c.obj));
                 }
                 _ => {}
             }
         }
-        let mut out = Vec::new();
-        let mut remaining = MAX_GROUP_CHILDREN;
-        visit(self, 0, &mut remaining, &mut out);
         out
     }
     /// A group's members placed in a `w` × `h` box at (`x`, `y`): each member's rectangle
