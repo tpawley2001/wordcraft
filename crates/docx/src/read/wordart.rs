@@ -153,11 +153,14 @@ fn color(e: &El, theme: &[Rgb]) -> Option<(Rgb, f32)> {
     for m in c.els() {
         let v = m.attr("w14:val").and_then(int).map_or(0.0, |v| (v as f64 / 100_000.0).clamp(-10.0, 10.0));
         match m.name.as_str() {
-            "w14:lumMod" => rgb = super::drawing_color::lum(rgb, |l| l * v),
-            "w14:lumOff" => rgb = super::drawing_color::lum(rgb, |l| l + v),
             // Unlike DrawingML's `a:alpha`, `w14:alpha` is the transparency.
             "w14:alpha" => transparency = (v.clamp(0.0, 1.0) * 100.0) as f32,
-            _ => {}
+            // The other `EG_ColorTransform` children, in document order ([MS-DOCX] 2.6.3).
+            n => {
+                if let Some(t) = n.strip_prefix("w14:") {
+                    rgb = rgb.modified(t, v);
+                }
+            }
         }
     }
     Some((rgb, transparency))

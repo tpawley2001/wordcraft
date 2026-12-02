@@ -50,9 +50,9 @@ impl Rgb {
         let p = |i: usize| s.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
         Some(Rgb(p(0)?, p(2)?, p(4)?))
     }
-    /// This colour with the DrawingML colour modifier `name` (`lumMod`, `lumOff`, `tint`,
-    /// `shade`, `satMod`, ECMA-376 §20.1.2.3) at `v` (1.0 = 100%); other names leave it
-    /// unchanged.
+    /// This colour with the DrawingML colour modifier `name` (`lumMod`, `lumOff`, `lum`, `tint`,
+    /// `shade`, `satMod`, `satOff`, `sat`, `hueMod`, ECMA-376 §20.1.2.3) at `v` (1.0 = 100%);
+    /// other names leave it unchanged.
     pub fn modified(self, name: &str, v: f64) -> Rgb {
         match name {
             "lumMod" => adjust_lum(self, |l| l * v),
@@ -62,6 +62,19 @@ impl Rgb {
             "satMod" => {
                 let (h, sat, l) = to_hsl(self);
                 from_hsl(h, (sat * v).clamp(0.0, 1.0), l)
+            }
+            "satOff" => {
+                let (h, sat, l) = to_hsl(self);
+                from_hsl(h, (sat + v).clamp(0.0, 1.0), l)
+            }
+            "sat" => {
+                let (h, _, l) = to_hsl(self);
+                from_hsl(h, v.clamp(0.0, 1.0), l)
+            }
+            "lum" => adjust_lum(self, |_| v),
+            "hueMod" => {
+                let (h, sat, l) = to_hsl(self);
+                from_hsl((h * v).rem_euclid(1.0), sat, l)
             }
             _ => self,
         }

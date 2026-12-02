@@ -174,6 +174,7 @@ mod vml_wordart_effects;
 mod vml_wordart_shadow_extras;
 mod vml_wordart_shadows;
 mod vml_wrap_distance;
+mod w14_color_transforms;
 mod watermark_vml_fill;
 mod web_divs;
 mod word_xml;
