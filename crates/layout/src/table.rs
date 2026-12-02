@@ -535,13 +535,16 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
     let mut spanned: Vec<(usize, usize, f32, f32)> = Vec::new();
     let mut budget = MEASURE_BUDGET;
     let bands = bands_of(t, style.as_ref());
+    let tb = table_borders(t, style.as_ref());
     'rows: for (ri, row) in t.rows.iter().enumerate() {
         let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
-        for cell in &row.cells {
+        for (ci, cell) in row.cells.iter().enumerate() {
             let span = cell.span();
             let margins = cell.props.resolved_margins(margins_def);
-            let side = margins[1].max(0.0) + margins[3].max(0.0);
+            // What thick side borders keep clear counts too ([`text_insets`]).
+            let (l, r) = text_insets(t, (style.as_ref(), &bands, &tb), (ri, ci, g), ncols, (margins[1].max(0.0), margins[3].max(0.0)));
+            let side = l + r;
             let text = style.as_ref().map(|st| region_text(st, region_of(&bands, t, ri, g, span, ncols)));
             let env = crate::para::ParaEnv {
                 doc,
@@ -655,8 +658,24 @@ pub fn autofit_widths(cols: &[(f32, f32)], avail: f32) -> Vec<f32> {
 /// so text in cells using it lines up with the text around the table. A first cell with its own
 /// margin (`w:tcMar`) doesn't change it: Word keeps the table where it is and insets that cell's
 /// text by its own margin (#3407).
-pub(crate) fn first_cell_left_margin(ctx: &Ctx, t: &Table) -> f32 {
-    default_margins(t, table_style(ctx, t).as_ref())[1]
+///
+/// A first cell's start border wider than twice that margin moves it out by half that border
+/// instead, so the text it keeps clear of the border still lines up (measured in Word for Windows,
+/// mode 14: 6 pt borders and 0.75 pt margins, the table's own and a row exception's).
+pub(crate) fn first_cell_left_inset(ctx: &Ctx, t: &Table) -> f32 {
+    let style = table_style(ctx, t);
+    let margins_def = default_margins(t, style.as_ref());
+    side_inset(margins_def[1], legacy_start_border(t, style.as_ref(), &table_borders(t, style.as_ref())))
+}
+
+/// The first cell's start border a table before Word 2013's layout lines its text up past
+/// ([`first_cell_left_inset`]); none with spacing between cells, whose borders stand inside the
+/// table's edge (not measured).
+fn legacy_start_border(t: &Table, style: Option<&TableStyleProps>, tborders: &Borders) -> Option<Border> {
+    if cell_spacing(t, t.rows.first()).is_some() {
+        return None;
+    }
+    first_row_side(t, style, grid_cols(t).max(1), tborders, 0, false)
 }
 
 /// What a table style gives the cells in one set of parts: shading, vertical alignment and each
@@ -709,6 +728,78 @@ fn cell_side_border(own: &Borders, row: &Borders, region: &Borders, table: &Bord
 /// Half of a visible border: the part of it outside the edge it is centred on.
 fn outer_half(b: Option<Border>) -> f32 {
     b.filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0) / 2.0)
+}
+
+/// The cell at index `ci` of row `ri`, at grid column `g` of `ncols`: its logical start (left)
+/// and end (right) borders as `layout_table` resolves them ([`cell_side_border`]), the table
+/// style's conditional parts included. A right-to-left table draws them mirrored.
+fn cell_sides(
+    t: &Table,
+    style: Option<&TableStyleProps>,
+    bands: &TableBands,
+    tb: &Borders,
+    (ri, ci, g): (usize, usize, usize),
+    ncols: usize,
+) -> (Option<Border>, Option<Border>) {
+    let Some(row) = t.rows.get(ri) else { return (None, None) };
+    let Some(cell) = row.cells.get(ci) else { return (None, None) };
+    let span = cell.span();
+    let edges = (g == row.first_grid(), g.saturating_add(span) >= ncols.saturating_sub(row.grid_after()));
+    let region = style
+        .map(|st| region_borders(&region_look(st, region_of(bands, t, ri, g, span, ncols)).borders, (ri, t.rows.len()), edges))
+        .unwrap_or_default();
+    let row_b = row.props.exceptions.as_ref().and_then(|e| e.borders).unwrap_or_default();
+    let own = cell.props.borders.unwrap_or_default();
+    (cell_side_border(&own, &row_b, &region, tb, edges.0, false), cell_side_border(&own, &row_b, &region, tb, edges.1, true))
+}
+
+/// How far in from its left edge a cell's text starts, its left margin being `m` and its start
+/// border `border` ([`text_insets`]).
+fn side_inset(m: f32, border: Option<Border>) -> f32 {
+    m.max(outer_half(border))
+}
+
+/// How far in from its left and right edges the text of the cell at index `ci` of row `ri`, at
+/// grid column `g`, sits, its left and right margins being `ml` and `mr`. Measured in Word for
+/// Windows (two-column tables, 0.5 to 6 pt borders, 0.25 to 3 pt margins, compatibility modes 14
+/// and 15, left to right and right to left):
+///
+/// - The text starts at the left margin or half the cell's own start border (`w:left`), whichever
+///   is wider, from the left edge, in a right-to-left table too: Word doesn't mirror a cell's text
+///   insets, only its borders.
+/// - The text is as wide as the cell less both margins, or less half the border painted on each
+///   edge, whichever leaves less. On an edge two cells share, the wider of their borders is
+///   painted.
+///
+/// So a border wider than twice the margin keeps the text clear of it, and a cell beside a wider
+/// neighbour's border starts its text where it would anyway (under that border, as Word draws it)
+/// but gives up the width. With spacing between cells (`spaced`) each cell draws its own borders,
+/// so no edge is shared (not measured).
+fn text_insets(
+    t: &Table,
+    (style, bands, tb): (Option<&TableStyleProps>, &TableBands, &Borders),
+    (ri, ci, g): (usize, usize, usize),
+    ncols: usize,
+    (ml, mr): (f32, f32),
+) -> (f32, f32) {
+    let Some(row) = t.rows.get(ri) else { return (ml, mr) };
+    let own = cell_sides(t, style, bands, tb, (ri, ci, g), ncols);
+    let shared = cell_spacing(t, Some(row)).is_none();
+    let wider = |a: Option<Border>, b: Option<Border>| outer_half(a).max(outer_half(b));
+    // The neighbours' grid columns from this cell's: no walk along the row.
+    let prev_end = ci.checked_sub(1).filter(|_| shared).and_then(|p| {
+        let pg = g.saturating_sub(row.cells.get(p).map_or(1, |c| c.span()));
+        cell_sides(t, style, bands, tb, (ri, p, pg), ncols).1
+    });
+    let next_g = g.saturating_add(row.cells.get(ci).map_or(1, |c| c.span()));
+    let next_start = (shared && ci + 1 < row.cells.len()).then(|| cell_sides(t, style, bands, tb, (ri, ci + 1, next_g), ncols).0).flatten();
+    // A right-to-left table paints a cell's start border on its right and the next cell is on
+    // its left.
+    let (left_edge, right_edge) =
+        if t.props.bidi_visual { (wider(own.1, next_start), wider(own.0, prev_end)) } else { (wider(own.0, prev_end), wider(own.1, next_start)) };
+    let left = side_inset(ml, own.0);
+    let total = (ml + mr).max(left_edge + right_edge);
+    (left, (total - left).max(0.0))
 }
 
 struct CellBox {
@@ -1072,7 +1163,7 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
     let first_cell = t.rows.first().and_then(|r| r.cells.first());
     // A right-to-left table (`w:bidiVisual`) mirrors: its first column stands at the right, its
     // start alignment and indent are measured from the right margin, and each cell's start
-    // (left) margin and border are on its right.
+    // (left) border is drawn on its right. Its text insets aren't mirrored ([`text_insets`]).
     let rtl = t.props.bidi_visual;
     // How far in from the start margin the table's edge sits when it is start-aligned.
     // Mode 15 puts every table's edge at the margin, and in every mode a table nested in a cell
@@ -1087,12 +1178,14 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
     } else if legacy_pct_measured(ctx, story, t, depth) {
         // A percentage-width table whose base counts the first cell's own left margin moves out
         // by that margin, as measured with `legacy_pct_margins`.
+        // Half a thicker start border instead keeps that text clear of it ([`text_insets`]).
         let own = first_cell.map_or(margins_def, |c| c.props.resolved_margins(margins_def))[1];
-        indent - side_margin(own)
+        indent - side_inset(side_margin(own), legacy_start_border(t, style, &tborders))
     } else {
         // Otherwise by the table's default left cell margin: a first cell's own margin (`w:tcMar`)
-        // insets its text only (#3407).
-        indent - margins_def[1]
+        // insets its text only (#3407). Half a thicker start border instead, as the text keeps
+        // clear of it ([`first_cell_left_inset`]).
+        indent - side_inset(margins_def[1], legacy_start_border(t, style, &tborders))
     };
     // Spacing between cells widens the table by a gap before, between and after its columns and
     // by its side borders; the cells keep their widths.
@@ -1160,7 +1253,7 @@ pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
     let own_float = t.props.float.is_some();
     if ctx.doc.settings.compat_mode < 15 {
         let indent = if own_float { t.props.indent.filter(|i| i.is_finite()).unwrap_or(0.0) } else { 0.0 };
-        return first_cell_left_margin(ctx, t) - indent;
+        return first_cell_left_inset(ctx, t) - indent;
     }
     // With spacing between cells the border stands inside the edge (`spaced_x`), as inline.
     if !own_float || cell_spacing(t, t.rows.first()).is_some() {
@@ -1258,19 +1351,12 @@ impl Placement {
 }
 
 /// The start (left) or `end` (right) border of the first row's cell `ci` as `layout_table` draws
-/// it ([`cell_side_border`]), the table style's conditional parts included.
+/// it ([`cell_sides`]), the table style's conditional parts included.
 fn first_row_side(t: &Table, style: Option<&TableStyleProps>, ncols: usize, tborders: &Borders, ci: usize, end: bool) -> Option<Border> {
     let row = t.rows.first()?;
-    let cell = row.cells.get(ci)?;
     let g = row.first_grid().saturating_add(row.cells.iter().take(ci).map(|c| c.span()).fold(0usize, usize::saturating_add));
-    let span = cell.span();
-    let edges = (g == row.first_grid(), g.saturating_add(span) >= ncols.saturating_sub(row.grid_after()));
-    let region = style
-        .map(|st| region_borders(&region_look(st, region_of(&bands_of(t, Some(st)), t, 0, g, span, ncols)).borders, (0, t.rows.len()), edges))
-        .unwrap_or_default();
-    let row_b = row.props.exceptions.as_ref().and_then(|e| e.borders).unwrap_or_default();
-    let own = cell.props.borders.unwrap_or_default();
-    cell_side_border(&own, &row_b, &region, tborders, if end { edges.1 } else { edges.0 }, end)
+    let (start, last) = cell_sides(t, style, &bands_of(t, style), tborders, (0, ci, g), ncols);
+    if end { last } else { start }
 }
 
 /// Half the left border of a table's first cell, which Word (from mode 15) moves the table in by:
@@ -1542,13 +1628,15 @@ fn layout_shown(
             let span = cell.span();
             let x0 = colx.get(g).copied().unwrap_or(acc);
             let x1 = colx.get((g + span).min(ncols)).copied().unwrap_or(acc);
-            // Right to left: grid columns run from the right edge, and the start (left) margin
-            // is on the cell's right.
+            // Right to left: grid columns run from the right edge. A cell's text insets stay
+            // where they are, as Word lays them out ([`text_insets`]).
             let (x0, x1) = if rtl { ((acc - x1).max(0.0), (acc - x0).max(0.0)) } else { (x0, x1) };
             let (x0, x1) = spaced_x(SpacedCell { x0, x1, g, span, ncols, rtl }, spacing, start_band);
             let m = cell.props.resolved_margins(margins_def);
-            let margins = if rtl { [row_top, m[3], row_bottom, m[1]] } else { [row_top, m[1], row_bottom, m[3]] };
-            let (x0, x1) = widen_to_margins((x0, x1), min_cell_width(cell, margins), rtl, &mut push);
+            // The text stays clear of thick side borders ([`text_insets`]).
+            let (left, right) = text_insets(t, (style.as_ref(), &bands, &tborders), (ri, ci, g), ncols, (m[1], m[3]));
+            let margins = [row_top, left, row_bottom, right];
+            let (x0, x1) = widen_to_margins((x0, x1), min_cell_width(cell, [row_top, m[1], row_bottom, m[3]]), rtl, &mut push);
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             let region = region_of(&bands, t, ri, g, span, ncols);
             // Conditional formatting, later parts winning ([`TablePart::ALL`]): whole table, row
@@ -3222,11 +3310,15 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
     for (ri, row) in t.rows.iter().enumerate() {
         let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
-        for cell in &row.cells {
+        for (ci, cell) in row.cells.iter().enumerate() {
             let span = cell.span();
             if cell.props.vmerge != VMerge::Continue {
                 let text = style.map(|st| region_text(st, region_of(&bands, t, ri, g, cell.span(), cols.len())));
                 let m = cell.props.resolved_margins(margins_def);
+                // The margins, or what thick side borders keep clear where that is more
+                // ([`text_insets`]), as layout insets the text.
+                let (l, r) = text_insets(t, (style, &bands, &tborders), (ri, ci, g), cols.len(), (m[1], m[3]));
+                let side = l + r;
                 // Turned text asks for the room its lines take across the column, never for
                 // the width of its words laid flat (Word: a column of turned headers keeps its
                 // grid width when one line fits).
@@ -3234,14 +3326,13 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
                 // other columns either.
                 let (lo, hi) = if cell.props.text_direction.is_turned() {
                     let across = turned_across(ctx, story, cell, row, m, text.as_ref(), depth);
-                    let keep =
-                        grid.get(g).filter(|w| preferred && span == 1 && w.is_finite()).map_or(0.0, |w| (w - m[1] - m[3]).clamp(0.0, UNBOUNDED));
+                    let keep = grid.get(g).filter(|w| preferred && span == 1 && w.is_finite()).map_or(0.0, |w| (w - side).clamp(0.0, UNBOUNDED));
                     (across.max(keep), across.max(keep))
                 } else {
                     blocks_content(ctx, story, &cell.blocks, text.as_ref(), depth)
                 };
                 any |= hi > 0.0;
-                let mut need = (lo + m[1] + m[3], hi + m[1] + m[3]);
+                let mut need = (lo + side, hi + side);
                 // A cell set not to wrap keeps its column at least as wide as its point width,
                 // else (an automatic or a percentage width) as its longest paragraph on one line:
                 // one unbreakable piece. Not in a table with fixed layout, nested or not.
@@ -3252,7 +3343,10 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
                     Some(col) if span == 1 => *col = (col.0.max(need.0), col.1.max(need.1)),
                     _ => {
                         let edges = (g == row.first_grid(), g.saturating_add(span) >= ncols.saturating_sub(row.grid_after()));
-                        spanning.push((g, span, need, side_borders(cell, &tborders, edges)));
+                        // A spanning cell counts its margins and its borders' room as measured for
+                        // spans ([`side_borders`]), not what they keep its text clear of.
+                        let clear = side - m[1] - m[3];
+                        spanning.push((g, span, (need.0 - clear, need.1 - clear), side_borders(cell, &tborders, edges)));
                     }
                 }
             }
