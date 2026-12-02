@@ -248,6 +248,21 @@ pub struct ShapeExtra {
     /// [`crate::graphic::Embedded`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ole: Option<std::sync::Arc<crate::graphic::Embedded>>,
+    /// A custom shape's text rectangle (DrawingML `a:rect` in `a:custGeom`, ECMA-376 §20.1.9.22).
+    /// `None`: the text uses the whole frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_rect: Option<TextRect>,
+}
+
+/// Where a custom shape's text goes ([`ShapeExtra::text_rect`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextRect {
+    /// Custom geometry without a text rectangle: Word shows none of the shape's text (it is kept
+    /// and saved).
+    Hidden,
+    /// The text rectangle as fractions (0–1) of the shape's width (`l`, `r`) and height (`t`, `b`).
+    Frac { l: f32, t: f32, r: f32, b: f32 },
 }
 
 /// How a horizontal rule sits on its line (VML `o:hrpct`, `o:hralign`), as Word draws one:
