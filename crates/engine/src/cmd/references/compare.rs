@@ -1,7 +1,7 @@
 //! COMPARE fields (ECMA-376 Part 1 §17.16.5.11): 1 when the comparison holds, else 0.
 use std::cmp::Ordering;
 
-use wordcraft_doc::para::CodeParas;
+use wordcraft_doc::para::{CodeParas, NestedCode};
 
 use super::properties::text_result;
 
@@ -42,6 +42,15 @@ pub(super) fn result(instr: &str, code: Option<&CodeParas>) -> Option<String> {
         Some(fmt) if crate::cmd::table_formula::number_format_covers(fmt, f64::from(n)) => wordcraft_layout::fields::field_number(instr, fmt, n),
         _ => text_result(instr, n.to_string()),
     })
+}
+
+/// [`result`] with the nested fields in the comparison showing the text `fresh` gives for them,
+/// as Update Field does (see [`super::conditional::result_with`]).
+pub(super) fn result_with(instr: &str, code: Option<&CodeParas>, fresh: &mut dyn FnMut(&NestedCode) -> Option<String>) -> Option<String> {
+    match code.and_then(|code| super::conditional::fresh_condition(instr, code, fresh)) {
+        Some((instr, code)) => result(&instr, Some(&code)),
+        None => result(instr, code),
+    }
 }
 
 /// Whether `left op right` holds: as numbers when an unquoted left operand and the right operand

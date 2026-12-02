@@ -1,5 +1,5 @@
 //! IF comparisons (ECMA-376 Part 1 §17.16.5.27), shared by Update Field and output.
-use wordcraft_doc::para::CodeParas;
+use wordcraft_doc::para::{CodeParas, NestedCode, code_hash};
 
 use super::properties::text_result;
 
@@ -60,6 +60,69 @@ pub(super) fn result(instr: &str, code: Option<&CodeParas>) -> Option<String> {
     Some(text_result(instr, args.get(chosen.saturating_sub(1)).map(|(w, _)| w.clone()).unwrap_or_default()))
 }
 
+/// [`result`] with each nested field in the condition (the operands and the operator) showing the
+/// text `fresh` gives for it, as Update Field does: Word works out a nested field before the
+/// condition. A nested field `fresh` gives no text for keeps its stored text, as in [`result`].
+pub(super) fn result_with(instr: &str, code: Option<&CodeParas>, fresh: &mut dyn FnMut(&NestedCode) -> Option<String>) -> Option<String> {
+    match code.and_then(|code| fresh_condition(instr, code, fresh)) {
+        Some((instr, code)) => result(&instr, Some(&code)),
+        None => result(instr, code),
+    }
+}
+
+/// An IF's or COMPARE's code with each nested field in its condition (words 1 to 3 after the
+/// field name) for which `fresh` gives a text showing that text, and a copy of `code` matching it,
+/// in which those nested fields are values now (no longer listed as nested). `None` when nothing
+/// changes (an edited code, no lengths recorded, no fresh text).
+pub(super) fn fresh_condition(instr: &str, code: &CodeParas, fresh: &mut dyn FnMut(&NestedCode) -> Option<String>) -> Option<(String, CodeParas)> {
+    if instr.len() > 65_536 || code.code != code_hash(instr) || code.nested.is_empty() || code.nested_len.len() != code.nested.len() {
+        return None;
+    }
+    let mut text = String::with_capacity(instr.len());
+    let mut out = CodeParas { nested: Vec::new(), nested_len: Vec::new(), ..code.clone() };
+    let mut from = 0usize;
+    let mut changed = false;
+    for (nested, &len) in code.nested.iter().zip(&code.nested_len) {
+        let end = nested.at.checked_add(len)?;
+        if nested.at < from {
+            return None;
+        }
+        let prefix = instr.get(..nested.at)?;
+        let stored = instr.get(nested.at..end)?;
+        // Appending a word identifies the token at the offset even inside quoted text.
+        let index = super::field_words(&format!("{prefix}x")).len().saturating_sub(1);
+        text.push_str(instr.get(from..nested.at)?);
+        match (1..=3).contains(&index).then(|| fresh(nested)).flatten() {
+            Some(v) => {
+                changed = true;
+                // One operand: the text is compared, so inner quotes go, and a value with a space
+                // (or none at all) is quoted unless it already sits inside quotes.
+                let v = v.replace('"', "");
+                let in_quotes = prefix.matches('"').count() % 2 == 1;
+                if !in_quotes && (v.is_empty() || v.contains(char::is_whitespace)) {
+                    text.push('"');
+                    text.push_str(&v);
+                    text.push('"');
+                } else {
+                    text.push_str(&v);
+                }
+            }
+            None => {
+                out.nested.push(NestedCode { at: text.len(), instr: nested.instr.clone() });
+                out.nested_len.push(len);
+                text.push_str(stored);
+            }
+        }
+        from = end;
+    }
+    text.push_str(instr.get(from..)?);
+    if !changed {
+        return None;
+    }
+    out.code = code_hash(&text);
+    Some((text, out))
+}
+
 /// Match only the right operand's `*` and `?`, with Unicode characters and no recursion.
 /// Regex compilation and execution are bounded by the regex crate's existing limits.
 pub(super) fn wildcard(text: &str, pattern: &str) -> bool {
@@ -81,7 +144,6 @@ pub(super) fn wildcard(text: &str, pattern: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_doc::para::{NestedCode, code_hash};
 
     #[test]
     fn nested_conditions_use_stored_values_but_pages_and_chosen_branch_fields_stay_cached() {

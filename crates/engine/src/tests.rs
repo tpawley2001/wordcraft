@@ -157,6 +157,7 @@ mod output_docproperty_nested_page;
 mod output_if_fields;
 mod output_if_nested_fresh;
 mod output_if_nested_trigger;
+mod update_if_nested;
 mod output_nested_ref_formula;
 mod output_set_ref;
 mod output_set_ref_unbookmarked;

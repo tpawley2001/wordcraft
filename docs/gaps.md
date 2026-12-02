@@ -1,3 +1,5 @@
+> **Last updated:** 2026-12-01 · **Change:** trivial (P1426: Update Field works out the fields nested in an IF or COMPARE condition first (a formula, PAGE, NUMPAGES, SECTIONPAGES, DOCPROPERTY, DOCVARIABLE) and compares their fresh results, as Word does; PDF and print output still compare the stored nested text. Readiness estimates unchanged.)
+
 > **Last updated:** 2026-12-01 · **Change:** trivial (P1402: #4 narrowed: a table row taller than a page splits with its turned text kept in the part on the page it starts on, as in Word (from storytold/wordcraft#7182). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-27 · **Change:** trivial (P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.)
