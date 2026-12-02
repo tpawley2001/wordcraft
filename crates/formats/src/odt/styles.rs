@@ -336,6 +336,8 @@ struct StyleInfo {
     cell_picture: Option<(String, String, String)>,
     /// `style:vertical-align` of a table-cell style's `style:table-cell-properties`.
     cell_valign: Option<VAlign>,
+    /// `style:shrink-to-fit` of a table-cell style (§20.383): its text is squeezed to the cell.
+    cell_fit: Option<bool>,
     cell_direction: Option<wordcraft_doc::props::TextDirection>,
     /// A ruby style's alignment (ODF 1.3 §20.349 `style:ruby-align`).
     ruby_align: Option<wordcraft_doc::para::RubyAlign>,
@@ -350,6 +352,10 @@ struct StyleInfo {
     /// A table style's `style:table-properties`: `table:align`, and its width (`style:width`,
     /// points, or `style:rel-width`, percent of the text width).
     table_align: Option<Align>,
+    /// `style:may-break-between-rows` (§20.316; `false`: the table stays on one page) and
+    /// `fo:keep-with-next` (§20.200; `always`: kept with the paragraph after it) of a table style.
+    table_no_split: Option<bool>,
+    table_keep_next: Option<bool>,
     table_width: Option<f32>,
     table_rel_width: Option<f32>,
     /// A table style's own space above and below (`fo:margin-top`, `fo:margin-bottom`), points.
@@ -753,6 +759,12 @@ fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
                 Some("right") => Some(Align::Right),
                 _ => s.table_align,
             };
+            if let Some(v) = get(a, "style:may-break-between-rows") {
+                s.table_no_split = Some(v.trim() == "false");
+            }
+            if let Some(v) = get(a, "fo:keep-with-next") {
+                s.table_keep_next = Some(v.trim() == "always");
+            }
             if let Some(w) = get(a, "style:width").and_then(length).filter(|w| w.is_finite() && *w > 0.0) {
                 s.table_width = Some(w.min(MAX_LEN));
             }
@@ -837,6 +849,9 @@ fn table_cell_properties(a: &Attrs, s: &mut StyleInfo) {
     // its own `loext:writing-mode`).
     if let Some(m) = get(a, "loext:writing-mode").or_else(|| get(a, "style:writing-mode")) {
         s.cell_direction = Some(writing_direction(m));
+    }
+    if let Some(f) = get(a, "style:shrink-to-fit") {
+        s.cell_fit = Some(f.trim() == "true");
     }
     if let Some(va) = get(a, "style:vertical-align") {
         s.cell_valign = match va.trim() {
@@ -1691,6 +1706,13 @@ impl Styles {
         self.chain(name).iter().any(|(_, s)| s.page_break)
     }
 
+    /// A table style's flow (whole chain): whether it may not break between rows, and whether
+    /// it is kept with the next paragraph.
+    pub(super) fn table_flow(&self, name: &str) -> (bool, bool) {
+        let chain = self.chain(name);
+        (chain.iter().find_map(|(_, s)| s.table_no_split).unwrap_or(false), chain.iter().find_map(|(_, s)| s.table_keep_next).unwrap_or(false))
+    }
+
     pub(super) fn table_look(&self, name: &str) -> (Option<Align>, Option<f32>, Option<f32>) {
         let chain = self.chain(name);
         (
@@ -1769,6 +1791,11 @@ impl Styles {
     /// The font size (points) text style `name` states, through its chain.
     pub(super) fn stated_size(&self, name: &str) -> Option<f32> {
         self.chain(name).iter().find_map(|(_, s)| s.fmt.size).filter(|s| s.is_finite())
+    }
+
+    /// Whether a table-cell style shrinks its text to fit (whole chain).
+    pub(super) fn cell_fit(&self, name: &str) -> bool {
+        self.chain(name).iter().find_map(|(_, s)| s.cell_fit).unwrap_or(false)
     }
 
     /// Vertical alignment of a table-cell style (whole chain).
