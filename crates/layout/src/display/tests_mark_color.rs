@@ -51,6 +51,7 @@ fn tracked_paragraph_mark_color_overrides_its_font_color() {
         author: "Ana".into(),
         date: String::new(),
         move_name: None,
+        date_utc: None,
     });
     let p = doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
     p.mark.ins = Some(0);

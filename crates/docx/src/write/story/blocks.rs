@@ -1,6 +1,6 @@
 use super::grid::saved_grid;
 use super::toc::{toa_spans, written_toc_span};
-use super::{Block, Blocks, CellRevision, CharProps, MAX_DEPTH, PartRels, RowRevisions, Table, W, Writer, tblpr, tcpr, trpr, twips};
+use super::{Block, Blocks, CellRevision, CharProps, MAX_DEPTH, PartRels, RowRevisions, Table, W, Writer, empty_change, tblpr, tcpr, trpr, twips};
 use wordcraft_doc::props::CellProps;
 use wordcraft_doc::table::MAX_COLS;
 
@@ -113,13 +113,11 @@ impl Writer<'_> {
                 continue;
             }
             let name = self.doc.move_name(Some(rev)).unwrap_or("").to_string();
-            let (id, author, date) = self.rev_attrs(rev);
+            let mut a = self.change_attrs(rev);
+            let id = a.first().map(|(_, id)| id.clone()).unwrap_or_default();
+            a.insert(1.min(a.len()), ("w:name", name));
             let tag = if to { "w:moveToRangeStart" } else { "w:moveFromRangeStart" };
-            if date.is_empty() {
-                w.empty(tag, &[("w:id", &id), ("w:name", &name), ("w:author", &author)]);
-            } else {
-                w.empty(tag, &[("w:id", &id), ("w:name", &name), ("w:author", &author), ("w:date", &date)]);
-            }
+            empty_change(w, tag, &a);
             self.open_moves.push((rev, id, to));
         }
     }

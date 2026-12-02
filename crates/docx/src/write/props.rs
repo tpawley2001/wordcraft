@@ -270,7 +270,7 @@ pub fn open_change(w: &mut W, tag: &str, a: &ChangeAttrs) {
 }
 
 /// A tracked change element with no content: `<tag attrs/>` (`w:ins`, `w:del`, `w:cellIns`…).
-fn empty_change(w: &mut W, tag: &str, a: &[(&'static str, String)]) {
+pub fn empty_change(w: &mut W, tag: &str, a: &[(&'static str, String)]) {
     let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
     w.empty(tag, &refs);
 }

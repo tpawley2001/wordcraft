@@ -127,7 +127,7 @@ fn moved_away_text_and_its_text_box_keep_plain_text() {
     let mut s = Session::new(Document::from_text("Moved words.\nMoved words."));
     s.run("caret.set", &json!({"pos": Pos::body(0, "Moved words.".len())})).unwrap();
     s.run("insert.textBox", &json!({"text": "Boxed movetext."})).unwrap();
-    let rev = |kind| wordcraft_doc::Revision { kind, author: "Ana".into(), date: String::new(), move_name: Some("move1".into()) };
+    let rev = |kind| wordcraft_doc::Revision { kind, author: "Ana".into(), date: String::new(), move_name: Some("move1".into()), date_utc: None };
     s.doc.revisions.push(rev(RevisionKind::Delete));
     let from = (s.doc.revisions.len() - 1) as u32;
     s.doc.revisions.push(rev(RevisionKind::Insert));

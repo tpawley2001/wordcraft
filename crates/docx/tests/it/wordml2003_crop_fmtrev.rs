@@ -115,7 +115,7 @@ fn vml_crop_attributes_are_read_in_both_notations_and_clamped() {
 fn fmt_doc() -> Document {
     let mut d = Document::new();
     for (who, date) in [("Ann", "2024-01-02T03:04:00Z"), ("Bo", "2024-02-03T04:05:00Z"), ("Cy", "2024-03-04T05:06:00Z")] {
-        d.revisions.push(Revision { kind: RevisionKind::Format, author: who.into(), date: date.into(), move_name: None });
+        d.revisions.push(Revision { kind: RevisionKind::Format, author: who.into(), date: date.into(), move_name: None, date_utc: None });
     }
     let run = CharProps {
         bold: Some(true),
