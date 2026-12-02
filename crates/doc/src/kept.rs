@@ -497,7 +497,7 @@ pub fn pages_fingerprint(doc: &crate::Document) -> u64 {
         parts,
         s.even_odd_headers,
         s.mirror_margins,
-        s.gutter_at_top,
+        (s.gutter_at_top, s.borders_do_not_surround_header, s.borders_do_not_surround_footer),
         &s.page_color,
         &s.page_picture,
         &s.page_gradient,

@@ -33,6 +33,8 @@ const OWNED: &[&str] = &[
     "w:embedSystemFonts",
     "w:saveSubsetFonts",
     "w:mirrorMargins",
+    "w:bordersDoNotSurroundHeader",
+    "w:bordersDoNotSurroundFooter",
     "w:gutterAtTop",
     "w:bookFoldRevPrinting",
     "w:bookFoldPrinting",

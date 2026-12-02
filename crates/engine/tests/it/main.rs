@@ -25,6 +25,7 @@ mod odt_password;
 #[cfg(not(target_arch = "wasm32"))]
 mod odt_sections;
 mod odt_toc;
+mod page_border_surround;
 mod picture_links_flow;
 mod quick_tables;
 mod read_layout;

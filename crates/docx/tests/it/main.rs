@@ -12,6 +12,7 @@ mod body_level_breaks;
 mod border_lines;
 mod border_styles;
 mod border_without_size;
+mod borders_surround_settings;
 mod builtin_style_children;
 mod can_cube_presets;
 mod cell_fit_text;
