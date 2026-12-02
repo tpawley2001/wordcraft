@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("references.sources", "Manage Sources", "References › Citations & Bibliography", sources)
             .params(r#"{"add"?: Source, "remove"?: tag, "import"?: path (a Word bibliography file, `b:Sources` / `Sources.xml`)} → list"#),
-        CommandSpec::new("references.citation", "Insert Citation", "References › Citations & Bibliography", citation).params(r#"{"tag"?: string, "source"?: Source (added if new), "pages"?: string}"#),
+        CommandSpec::new("references.citation", "Insert Citation", "References › Citations & Bibliography", citation).params(r#"{"tag"?: string, "source"?: Source (added, or edited when its tag exists, and cited when no tag is given), "pages"?: string}"#),
         CommandSpec::new("references.editCitation", "Edit Citation", "References › Citations & Bibliography", edit_citation).params(
             r#"{"pages"?: string (Add pages; "" removes them), "author"?: bool, "year"?: bool, "title"?: bool (true suppresses that part)} — the CITATION field at the caret or the selected one; omitted values keep the field's own → {"tag", "instr", "result", "redrawn"}"#,
         ),
