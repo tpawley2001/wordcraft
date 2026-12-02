@@ -214,7 +214,7 @@ impl DocProperty {
 }
 
 /// An extended property the model keeps as the file had it ([`wordcraft_doc::APP_KEPT`]).
-fn kept_app_property(doc: &Document, name: &str) -> String {
+pub(crate) fn kept_app_property(doc: &Document, name: &str) -> String {
     let Some(bytes) = doc.passthrough.get(wordcraft_doc::APP_KEPT) else { return String::new() };
     let text = String::from_utf8_lossy(bytes);
     text.lines().filter_map(|l| l.split_once('\t')).find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()).unwrap_or_default()

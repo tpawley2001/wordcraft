@@ -897,6 +897,9 @@ fn info_properties(app: &mut WordApp, ui: &mut Ui, info: &serde_json::Value) {
     // lose focus dropped the keystrokes, and leaving File with Escape never loses it at all.
     // The keystrokes of one visit to a field are a single undo step.
     let mut props = app.session.doc.core.clone();
+    // Company and Manager are kept app.xml properties, which `file.info` reports (#8296).
+    let kept = |k: &str| info.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let (mut company, mut manager) = (kept("company"), kept("manager"));
     let mut edited = None;
     let mut focused = None;
     crate::rtl::Table::new("props").columns(2).spacing(vec2(12.0, 6.0)).show(ui, |t| {
@@ -907,10 +910,15 @@ fn info_properties(app: &mut WordApp, ui: &mut Ui, info: &serde_json::Value) {
             ("Keywords", &mut props.keywords),
             ("Category", &mut props.category),
             ("Status", &mut props.content_status),
+            ("Comments", &mut props.description),
+            ("Company", &mut company),
+            ("Manager", &mut manager),
         ] {
             t.row(|r| {
                 let label = r.cell(|ui| ui.label(tl!(l)));
-                let field = r.cell(|ui| ui.add(egui::TextEdit::singleline(v).id_salt(("info-prop", l))).labelled_by(label.id));
+                // Comments is the document's description, several lines long (#8296).
+                let edit = if l == "Comments" { egui::TextEdit::multiline(v).desired_rows(3) } else { egui::TextEdit::singleline(v) };
+                let field = r.cell(|ui| ui.add(edit.id_salt(("info-prop", l))).labelled_by(label.id));
                 if field.changed() {
                     edited = Some(l);
                 }
@@ -924,12 +932,26 @@ fn info_properties(app: &mut WordApp, ui: &mut Ui, info: &serde_json::Value) {
         if app.info_editing == Some((field, app.session.rev())) {
             app.session.join_next_undo();
         }
-        let ok = app.run("file.properties", json!({"title": props.title, "subject": props.subject, "author": props.creator, "keywords": props.keywords, "category": props.category, "status": props.content_status})).is_ok();
+        let ok = app.run("file.properties", json!({"title": props.title, "subject": props.subject, "author": props.creator, "keywords": props.keywords, "category": props.category, "status": props.content_status, "comments": props.description, "company": company, "manager": manager})).is_ok();
         app.info_editing = ok.then(|| (field, app.session.rev()));
     }
     if focused != app.info_editing.map(|(f, _)| f) {
         app.info_editing = None;
     }
+    // The stored Total Editing Time (not counted while the document is open), Last Modified By and
+    // the attached template, read-only as in Word (#8296).
+    let minutes = info.get("totalEditingMinutes").and_then(|v| v.as_u64()).unwrap_or(0);
+    let time = if minutes == 1 { tl!("1 Minute").to_string() } else { crate::i18n::fmt(tl!("{n} Minutes"), &[("n", &minutes.to_string())]) };
+    crate::rtl::Table::new("props-read-only").columns(2).spacing(vec2(12.0, 6.0)).show(ui, |t| {
+        for (label, value) in [("Total Editing Time", time), ("Last Modified By", kept("lastModifiedBy")), ("Template", kept("template"))] {
+            if !value.is_empty() {
+                t.row(|r| {
+                    r.cell(|ui| ui.label(tl!(label)));
+                    r.cell(|ui| ui.label(value));
+                });
+            }
+        }
+    });
     // Advanced Properties › Custom (#2982): view and edit the document's custom properties.
     ui.add_space(6.0);
     if ui

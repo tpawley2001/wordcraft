@@ -9700,3 +9700,27 @@ fn find_duplicates_dialog_unticks_a_recipient() {
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().session.merge.rows.len(), 2, "an unchanged list keeps it out");
 }
+
+/// File › Info (#8296): the Comments field edits the document's description, one visit's
+/// keystrokes undo as one step, and the stored Total Editing Time shows read-only.
+#[test]
+fn info_comments_field_and_total_editing_time() {
+    use egui_kittest::kittest::Queryable;
+    let mut a = app();
+    a.ui.language = "en".into();
+    a.session.doc.passthrough.insert(wordcraft_doc::APP_KEPT.into(), std::sync::Arc::new(b"TotalTime\t12\n".to_vec()));
+    a.run("ui.backstage", json!({"value": true, "page": "info"})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(4);
+    assert!(h.query_by_label("Total Editing Time").is_some(), "the row shows");
+    assert!(h.query_by_label("12 Minutes").is_some(), "with the stored minutes");
+    h.get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Comments").click();
+    h.run_steps(2);
+    h.event(egui::Event::Text("a".into()));
+    h.run_steps(2);
+    h.event(egui::Event::Text("b".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().session.doc.core.description, "ab");
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(h.state().session.doc.core.description, "", "both keystrokes undo as one step");
+}
