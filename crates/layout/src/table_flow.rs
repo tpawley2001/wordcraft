@@ -185,6 +185,14 @@ fn split_keeping_nested(doc: &wordcraft_doc::Document, row: &table::RowLayout, r
     table::split_row_keeping_cells(row, nested_keep_cut(doc, row, room))
 }
 
+/// Whether repeated header rows `repeated_height` tall leave room on a continuation page or
+/// column whose body is `body_h` tall. Word repeats header rows shorter than the body even when
+/// the row after them overflows, and stops repeating them only when they alone fill it
+/// (ECMA-376 §17.4.49 `tblHeader`; measured in Word).
+fn header_block_fits(repeated_height: f32, body_h: f32) -> bool {
+    repeated_height < body_h - 0.01
+}
+
 fn row_can_start(doc: &wordcraft_doc::Document, row: &wordcraft_doc::Row, laid: &table::RowLayout, room: f32, page_height: f32) -> bool {
     // Whole, the row needs the border below it too, as `place_table` places it.
     if laid.height + laid.edge <= room + 0.01 {
@@ -647,6 +655,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             let headed = ri >= header_rows.len()
                 && !header_rows.is_empty()
                 && !separate_headers
+                && header_block_fits(repeated_height, pb.next_room(body_top))
                 && ctx.header_repeats.saturating_add(header_cost) <= header_cap;
             let split = match ((splittable || split_oversized) && !moves_on && !defer_kept, first_part) {
                 (false, _) => None,
@@ -682,9 +691,11 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             // A column at a continuous section's mid-page top is not a fresh page.
             fresh = pb.fresh();
             // Repeat header rows, up to the layout's cap; with separate headers, only before the
-            // row's last part, where it fits under them.
+            // row's last part, where it fits under them. Header rows that alone fill the page
+            // body are not repeated (Word), or no body row would ever fit under them.
             let remaining = rest.as_ref().unwrap_or(row);
-            let repeat = !separate_headers || remaining.height + remaining.edge + repeated_height <= pb.bottom - pb.y + 0.01;
+            let repeat = (!separate_headers || remaining.height + remaining.edge + repeated_height <= pb.bottom - pb.y + 0.01)
+                && header_block_fits(repeated_height, pb.bottom - pb.top);
             let mut under_headers = false;
             if ri >= header_rows.len() && repeat && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
