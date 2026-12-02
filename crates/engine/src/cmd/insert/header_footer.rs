@@ -22,13 +22,28 @@ pub(super) fn hf_part(s: &mut Session, header: bool) -> u32 {
             StoryRef::Body => None,
         }
     };
-    let slot = page.and_then(|pg| layout.pages.get(pg)).map(|pg| pg.hf_slot).unwrap_or_default();
+    let pg = page.and_then(|pg| layout.pages.get(pg));
+    let slot = pg.map(|pg| pg.hf_slot).unwrap_or_default();
     fn slot_of(slot: wordcraft_layout::HfSlot, set: &mut wordcraft_doc::section::HeaderSet) -> &mut Option<u32> {
         match slot {
             wordcraft_layout::HfSlot::First => &mut set.first,
             wordcraft_layout::HfSlot::Even => &mut set.even,
             wordcraft_layout::HfSlot::Default => &mut set.default,
         }
+    }
+    // With the caret in the part the page shows, that part is the one being edited, even when an
+    // earlier section stores it (sections link to the previous one by default). From the body or
+    // the other of header and footer, the page's section gets its own (#3639).
+    let shown = pg
+        .and_then(|pg| if header { pg.header_story } else { pg.footer_story })
+        .filter(|id| s.sel.focus.story == StoryRef::Part(*id) && s.doc.parts.contains_key(id));
+    // The caret moves into the part on this page, so commands that act on the section of the
+    // page being edited (Format Page Numbers, Link to Previous) find it.
+    if let (Some(page), StoryRef::Body) = (page, s.sel.focus.story) {
+        s.page_hint = page;
+    }
+    if let Some(id) = shown {
+        return id;
     }
     let mut sect = s.doc.section_mut(block).clone();
     let existing = *slot_of(slot, if header { &mut sect.headers } else { &mut sect.footers });
