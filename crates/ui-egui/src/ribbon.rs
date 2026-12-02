@@ -46,6 +46,7 @@ use design::design;
 #[cfg(test)]
 use design::style_set_box;
 use draw::draw;
+pub(crate) use home::applied_border;
 use home::home;
 #[cfg(test)]
 use home::painter_double_click;

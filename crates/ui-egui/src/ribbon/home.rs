@@ -26,6 +26,33 @@ pub(super) fn painter_double_click(app: &mut WordApp) {
     let _ = app.run("edit.formatPainter", json!({"sticky": true}));
 }
 
+/// Home › Borders: the paragraph border kinds of its menu (`para.borders` kind), with their labels.
+const BORDER_KINDS: [(&str, &str); 8] = [
+    ("Bottom Border", "bottom"),
+    ("Top Border", "top"),
+    ("Left Border", "left"),
+    ("Right Border", "right"),
+    ("No Border", "none"),
+    ("All Borders", "all"),
+    ("Outside Borders", "outside"),
+    ("Inside Borders", "inside"),
+];
+
+/// The border kind a `para.borders` call picked from the Home › Borders menu, if it is one of its
+/// kinds, so the Borders button can repeat it (#2718). Dialog calls (`{}` or `{"sides": …}`) have
+/// no `kind` and leave the button alone.
+pub(crate) fn applied_border(id: &str, params: &Value) -> Option<&'static str> {
+    let kind = params.get("kind").and_then(Value::as_str).filter(|_| id == "para.borders")?;
+    BORDER_KINDS.iter().find(|(_, k)| *k == kind).map(|(_, k)| *k)
+}
+
+/// The Borders button's tooltip and params: it applies the kind last picked from its menu, as
+/// Word's does, and is named for it (#2718). An unknown kind is Bottom Border, the default.
+pub(super) fn border_button(kind: &str) -> (&'static str, Value) {
+    let (label, k) = BORDER_KINDS.iter().find(|(_, k)| *k == kind).copied().unwrap_or(("Bottom Border", "bottom"));
+    (label, json!({"kind": k}))
+}
+
 /// Change List Level › and Define New Bullet… at the foot of the Bullets drop-down (#2786).
 /// Change List Level is for a paragraph in a list of its own numbering, the one `para.listLevel`
 /// changes (a style's numbering it leaves alone).
@@ -332,31 +359,15 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         crate::colors::menu(ui, app, &theme, Target::cmd("para.shading").remember(Remember::Shading));
                     },
                 );
-                split(
-                    ui,
-                    app,
-                    "borders",
-                    "Borders",
-                    crate::widgets::ButtonAction::new("para.borders", json!({"kind": "bottom"}), false),
-                    None,
-                    |ui, app| {
-                        for (l, k) in [
-                            ("Bottom Border", "bottom"),
-                            ("Top Border", "top"),
-                            ("Left Border", "left"),
-                            ("Right Border", "right"),
-                            ("No Border", "none"),
-                            ("All Borders", "all"),
-                            ("Outside Borders", "outside"),
-                            ("Inside Borders", "inside"),
-                        ] {
-                            mi(ui, app, l, "para.borders", json!({"kind": k}));
-                        }
-                        ui.separator();
-                        mi(ui, app, "Horizontal Line", "insert.horizontalLine", json!({}));
-                        mi(ui, app, "Borders and Shading…", "para.borders", json!({}));
-                    },
-                );
+                let (border_tip, border_params) = border_button(&app.canvas.last_border);
+                split(ui, app, "borders", border_tip, crate::widgets::ButtonAction::new("para.borders", border_params, false), None, |ui, app| {
+                    for (l, k) in BORDER_KINDS {
+                        mi(ui, app, l, "para.borders", json!({"kind": k}));
+                    }
+                    ui.separator();
+                    mi(ui, app, "Horizontal Line", "insert.horizontalLine", json!({}));
+                    mi(ui, app, "Borders and Shading…", "para.borders", json!({}));
+                });
             });
         });
     });

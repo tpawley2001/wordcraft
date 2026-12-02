@@ -222,6 +222,9 @@ pub struct CanvasState {
     pub last_highlight: String,
     pub last_font_color: String,
     pub last_shading: String,
+    /// The paragraph border kind the Home › Borders button applies: the last one picked from its
+    /// menu (`para.borders` kind; #2718). Kept per window, as the colours are.
+    pub last_border: String,
     pub open_url: Option<String>,
     /// Screen rects of pages last frame (for the control channel: page ↔ screen coordinates).
     pub page_rects: Vec<Rect>,
@@ -445,6 +448,7 @@ impl CanvasState {
             last_highlight: old.last_highlight,
             last_font_color: old.last_font_color,
             last_shading: old.last_shading,
+            last_border: old.last_border,
             table_pen: old.table_pen,
             recent_pens: old.recent_pens,
             ime_faces: old.ime_faces,
@@ -537,6 +541,7 @@ impl Default for CanvasState {
             last_highlight: "yellow".into(),
             last_font_color: "C00000".into(),
             last_shading: "FFF2CC".into(),
+            last_border: "bottom".into(),
             open_url: None,
             page_rects: Vec::new(),
             page_bands: Vec::new(),
