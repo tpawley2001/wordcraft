@@ -14,6 +14,7 @@ mod bookmark_pairs;
 mod button_field_nested;
 mod cell_end_paragraph;
 mod cell_borders;
+mod cell_diagonals;
 mod cell_padding;
 mod cell_spacing;
 mod cell_text_flow;
