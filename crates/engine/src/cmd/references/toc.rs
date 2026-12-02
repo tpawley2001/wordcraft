@@ -577,9 +577,31 @@ fn bookmark_para_counted(s: &mut Session, story: StoryRef, path: &Path, lead: us
 }
 
 /// Regenerate the TOC entries with page numbers (two layout passes: entries change pagination).
+/// A locked TOC (`w:fldLock`) keeps its entries, as Update Fields keeps every locked field's
+/// result (#6771 review: opening a document with a field marked dirty updates the others).
 pub fn update_toc(s: &mut Session) -> Result<(), CmdError> {
+    if toc_locked(s) {
+        return Ok(());
+    }
     let tabs = cached_toc_tabs(s);
     regenerate_toc(s, None, &tabs)
+}
+
+/// Whether the table of contents `regenerate_toc` would rebuild is locked: the first inline TOC
+/// field (`toc_range`). Another, locked TOC elsewhere doesn't stop this one's update (#6771
+/// review). Without an inline one, the range TOC `range_toc_to_field` converts is never a locked
+/// one (`convertible_toc_range`), so a locked range TOC is left alone there.
+fn toc_locked(s: &Session) -> bool {
+    let Some((start, _)) = toc_range(s) else { return false };
+    s.doc.body.get(start).and_then(|b| b.as_para()).is_some_and(|p| {
+        p.objects.iter().find_map(|o| match o {
+            InlineObject::Field { instr, locked, .. } => {
+                let f = FieldCode::parse(instr);
+                (f.name == "TOC" && !f.is_table_of_figures()).then_some(*locked)
+            }
+            _ => None,
+        }) == Some(true)
+    })
 }
 
 /// Each bookmark's page (its first position, as `PAGEREF` reads it): number, the section's page
@@ -778,6 +800,26 @@ pub fn update_toc_pages(s: &mut Session) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Whether the table of contents an update rebuilds is unlocked and marked as out of date
+/// (`w:dirty`): the first inline TOC field, or else the range TOC `range_toc_to_field` converts.
+pub(super) fn toc_dirty(s: &Session) -> bool {
+    let is_toc = |instr: &str| {
+        let f = FieldCode::parse(instr);
+        f.name == "TOC" && !f.is_table_of_figures()
+    };
+    if let Some((start, _)) = toc_range(s) {
+        return s.doc.body.get(start).and_then(|b| b.as_para()).is_some_and(|p| {
+            p.objects.iter().find_map(|o| match o {
+                InlineObject::Field { instr, locked, dirty, .. } if is_toc(instr) => Some(*dirty && !*locked),
+                _ => None,
+            }) == Some(true)
+        });
+    }
+    s.doc.field_ranges(StoryRef::Body).into_iter().find(|r| convertible_toc_range(s, r)).is_some_and(|r| {
+        s.doc.para_at(&r.start).and_then(|p| p.object_at(r.start.off)).is_some_and(|o| matches!(o, InlineObject::FieldStart { dirty: true, .. }))
+    })
+}
+
 /// Rebuild the entries the TOC field's switches ask for. The tab leader is `leader`, or the one
 /// the entries had (Word keeps it in the entries' tab stops, not in the field).
 fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, Vec<TabStop>)]) -> Result<(), CmdError> {
@@ -788,10 +830,12 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
     // that the engine's TOC shape matches `toc_span` and the DOCX writer spans the field across entries.
     if let Ok(p) = s.doc.para_mut(StoryRef::Body, &Path::top(start)) {
         for o in &mut p.objects {
-            if let InlineObject::Field { instr, result, .. } = o {
+            if let InlineObject::Field { instr, result, dirty, .. } = o {
                 let f = FieldCode::parse(instr);
                 if f.name == "TOC" && !f.is_table_of_figures() {
                     result.clear();
+                    // Its entries are rebuilt: no longer stale (#6771 review).
+                    *dirty = false;
                 }
             }
         }

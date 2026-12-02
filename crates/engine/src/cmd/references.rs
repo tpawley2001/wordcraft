@@ -37,8 +37,8 @@ use fields::caption;
 #[cfg(test)]
 use fields::output_fields_with;
 pub use fields::{
-    BOOKMARK_SELF_REFERENCE, CHAPTER_SEPARATORS, NO_BOOKMARK_NAME, OutputContext, REFERENCE_NOT_FOUND, output_fields, output_fields_in,
-    refresh_date_fields, seq_format, update_fields, update_fields_after_insert, update_fields_in, update_seq,
+    BOOKMARK_SELF_REFERENCE, CHAPTER_SEPARATORS, NO_BOOKMARK_NAME, OutputContext, REFERENCE_NOT_FOUND, has_dirty_fields, output_fields,
+    output_fields_in, refresh_date_fields, seq_format, update_fields, update_fields_after_insert, update_fields_in, update_seq,
 };
 pub(crate) use includetext::{include_text, update_source};
 pub(crate) use link::update_link_at;
@@ -137,6 +137,12 @@ pub fn specs() -> Vec<CommandSpec> {
         // F9: update fields; the selected ones that showed their code show their result again.
         CommandSpec::new("references.updateFields", "Update Field", "References", |s, v| {
             let (all, pages_only) = (p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false));
+            // Only the fields marked as out of date, in every story (a conversion's update, #6771).
+            if p::bool(v, "dirtyOnly").unwrap_or(false) {
+                fields::update_dirty_fields(s)?;
+                super::fields::show_results(s)?;
+                return sel_result(s);
+            }
             // The prompts an update would show, for the front end to ask before it updates.
             if p::bool(v, "listPrompts").unwrap_or(false) {
                 let shown: Vec<Value> = prompts::prompt_fields(s, all).into_iter().map(|(_, shown)| shown).collect();
@@ -159,7 +165,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             Ok(out)
         })
-        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default), "keepPrompts"?: bool (FILLIN and ASK keep their results and values; no prompts), "skipTracked"?: bool (a field whose code or result holds a tracked insertion or deletion keeps its result; File › Options › Advanced › Allow fields containing tracked changes to update before printing, off), "listPrompts"?: bool (only list the prompts this update would show; nothing changes)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]} ({"prompts"} alone with listPrompts)"#)
+        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default), "keepPrompts"?: bool (FILLIN and ASK keep their results and values; no prompts), "skipTracked"?: bool (a field whose code or result holds a tracked insertion or deletion keeps its result; File › Options › Advanced › Allow fields containing tracked changes to update before printing, off), "listPrompts"?: bool (only list the prompts this update would show; nothing changes), "dirtyOnly"?: bool (only the unlocked fields marked as out of date, `w:dirty`, in every story; the others keep their results; FILLIN and ASK keep theirs)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]} ({"prompts"} alone with listPrompts)"#)
         .key(super::mac_or("F9", "F9 / Alt+Shift+U")),
     ]
 }

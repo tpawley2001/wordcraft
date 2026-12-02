@@ -244,7 +244,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Icons { .. } => "Icons",
         Dialog::PasteSpecial { .. } => "Paste Special",
         Dialog::About { .. } => crate::brand::ABOUT_TITLE,
-        Dialog::SaveChanges { .. } => crate::brand::APP_NAME,
+        Dialog::SaveChanges { .. } | Dialog::UpdateFields => crate::brand::APP_NAME,
         Dialog::FontDownload { .. } => "Get the Missing Fonts",
         Dialog::DiscardRecovery { .. } => "Discard recovery copy",
         Dialog::RecipientList { customize: Some(_), .. } => "Customize Address List",
