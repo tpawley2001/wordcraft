@@ -498,6 +498,12 @@ fn carried(rect: Rect, spin: Spin, centre: Point) -> Rect {
     Rect::new(rect.x + nx - cx, rect.y + ny - cy, rect.w, rect.h)
 }
 
+/// Whether shape `o` shows none of its text: custom geometry without a text rectangle, as Word
+/// draws it (#6819). The text is kept, but not laid out, drawn or hit.
+fn text_hidden(o: &InlineObject) -> bool {
+    matches!(o, InlineObject::Shape { extra, .. } if extra.text_rect == Some(wordcraft_doc::connector::TextRect::Hidden))
+}
+
 fn group_members(o: &InlineObject, rect: Rect) -> Vec<(Rect, &InlineObject)> {
     // Hidden members aren't placed (nor their text boxes laid out).
     o.group_rects(rect.x, rect.y, rect.w, rect.h)
@@ -1274,7 +1280,9 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 layer.extend(float_items(obj, rect, (Spin::default(), Point::default()), story, path, c.start));
             }
             let text_box = match obj {
-                InlineObject::Shape { story: Some(id), .. } if ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox) => {
+                InlineObject::Shape { story: Some(id), .. }
+                    if !text_hidden(obj) && ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox) =>
+                {
                     Some(*id)
                 }
                 InlineObject::Group { picture_fill: true, .. } => framing_text_box(ctx.doc, obj, rect),
@@ -1292,9 +1300,17 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 InlineObject::Group { .. } => group_members(obj, rect)
                     .into_iter()
                     .filter_map(|(r, c)| {
-                        c.text_box().filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)).map(|id| {
-                            (id, carried(r, float.spin(), centre), c.frame().map_or(Spin::default(), |(_, _, f)| f.spin()).within(float.spin()), c)
-                        })
+                        c.text_box()
+                            .filter(|_| !text_hidden(c))
+                            .filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox))
+                            .map(|id| {
+                                (
+                                    id,
+                                    carried(r, float.spin(), centre),
+                                    c.frame().map_or(Spin::default(), |(_, _, f)| f.spin()).within(float.spin()),
+                                    c,
+                                )
+                            })
                     })
                     .collect(),
                 _ => text_box.map(|id| (id, rect, float.spin(), obj)).into_iter().collect(),

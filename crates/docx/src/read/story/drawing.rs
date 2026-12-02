@@ -869,6 +869,10 @@ impl Reader<'_> {
             kind = ShapeKind::Freeform;
             Arc::new(f)
         });
+        // Where its text goes (#6819): its text rectangle, or none at all.
+        if freeform.is_some() {
+            extra.text_rect = sppr.and_then(crate::read::freeform::text_rect);
+        }
         InlineObject::Shape { kind, w, h, fill, stroke, stroke_width, float, story, freeform, effects, extra }
     }
 

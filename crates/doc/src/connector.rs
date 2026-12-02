@@ -265,6 +265,30 @@ pub enum TextRect {
     Frac { l: f32, t: f32, r: f32, b: f32 },
 }
 
+impl TextRect {
+    /// A text rectangle from its sides as fractions of the shape's width and height: clamped to
+    /// 0–1 with `l <= r` and `t <= b`. `None` (the whole frame) when a side isn't finite or the
+    /// rectangle is the whole frame.
+    pub fn from_fracs(l: f32, t: f32, r: f32, b: f32) -> Option<Self> {
+        if ![l, t, r, b].iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let (l, r, t, b) = (l.clamp(0.0, 1.0), r.clamp(0.0, 1.0), t.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
+        let (l, r) = (l.min(r), l.max(r));
+        let (t, b) = (t.min(b), t.max(b));
+        let whole = l.abs() < 1e-4 && t.abs() < 1e-4 && (1.0 - r).abs() < 1e-4 && (1.0 - b).abs() < 1e-4;
+        (!whole).then_some(TextRect::Frac { l, t, r, b })
+    }
+
+    /// The same rectangle, made valid ([`TextRect::from_fracs`]); `Hidden` stays.
+    pub fn sanitized(self) -> Option<Self> {
+        match self {
+            TextRect::Hidden => Some(TextRect::Hidden),
+            TextRect::Frac { l, t, r, b } => TextRect::from_fracs(l, t, r, b),
+        }
+    }
+}
+
 /// How a horizontal rule sits on its line (VML `o:hrpct`, `o:hralign`), as Word draws one:
 /// across `pct` percent of the line's width (the paragraph's, inside its indents), or at the
 /// shape's own width when `pct` is 0; `align` places it when it is narrower than the line.

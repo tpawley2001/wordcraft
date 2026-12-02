@@ -1,6 +1,7 @@
 //! Freeform shapes (DrawingML custom geometry, `a:custGeom`; legacy VML paths) and ink strokes
 //! drawn with them.
 
+use wordcraft_doc::connector::TextRect;
 use wordcraft_doc::freeform::{FreePath, Freeform, InkTool, MAX_PATHS, MAX_POINTS};
 
 use crate::units::int;
@@ -81,6 +82,62 @@ pub fn cust_geom(sppr: &El, w: f32, h: f32) -> Option<Freeform> {
     }
     let f = Freeform { w, h, paths, alpha: 1.0, ink: None, order: None }.sanitized();
     (!f.paths.is_empty()).then_some(f)
+}
+
+/// Shape guides read from a custom geometry's `a:gdLst` when resolving its text rectangle.
+const MAX_GUIDES: usize = 256;
+
+/// The text rectangle of the custom geometry in `sppr` (`wps:spPr`, ECMA-376 §20.1.9.22), as
+/// fractions of the shape's `a:xfrm` extent. [`TextRect::Hidden`] when the geometry has no
+/// `a:rect` (Word shows none of the shape's text); `None` (the whole frame) when there's no
+/// `a:custGeom` or `a:xfrm` extent, when the rectangle is the whole frame, or when a side names a
+/// guide that isn't a built-in one or an own `val` guide.
+pub fn text_rect(sppr: &El) -> Option<TextRect> {
+    let geom = sppr.child("a:custGeom")?;
+    let ext = sppr.child("a:xfrm")?.child("a:ext")?;
+    let dim = |n: &str| ext.attr(n).and_then(int).filter(|v| *v > 0).map(|v| (v as f64).min(MAX_EMU));
+    let (w, h) = (dim("cx")?, dim("cy")?);
+    let Some(rect) = geom.child("a:rect") else {
+        return Some(TextRect::Hidden);
+    };
+    let own: Vec<(&str, f64)> = geom
+        .child("a:gdLst")
+        .into_iter()
+        .flat_map(|l| l.children("a:gd"))
+        .take(MAX_GUIDES)
+        .filter_map(|g| {
+            let name = g.attr("name")?;
+            let v = g.attr("fmla")?.trim().strip_prefix("val ")?.trim();
+            Some((name, int(v)? as f64))
+        })
+        .collect();
+    let resolve = |n: &str| -> Option<f64> {
+        let n = n.trim();
+        if let Some(v) = int(n) {
+            return Some(v as f64);
+        }
+        let v = match n {
+            "l" | "t" => 0.0,
+            "r" | "w" => w,
+            "b" | "h" => h,
+            "hc" => w / 2.0,
+            "vc" => h / 2.0,
+            "ss" => w.min(h),
+            "ls" => w.max(h),
+            _ => {
+                if let Some(d) = n.strip_prefix("wd").and_then(|d| d.parse::<u8>().ok()).filter(|d| [2, 3, 4, 5, 6, 8, 10, 32].contains(d)) {
+                    w / f64::from(d)
+                } else if let Some(d) = n.strip_prefix("hd").and_then(|d| d.parse::<u8>().ok()).filter(|d| [2, 3, 4, 5, 6, 8].contains(d)) {
+                    h / f64::from(d)
+                } else {
+                    own.iter().find(|(g, _)| *g == n).map(|(_, v)| *v)?
+                }
+            }
+        };
+        Some(v)
+    };
+    let side = |a: &str, extent: f64| -> Option<f32> { Some((resolve(rect.attr(a)?)? / extent) as f32) };
+    TextRect::from_fracs(side("l", w)?, side("t", h)?, side("r", w)?, side("b", h)?)
 }
 
 /// Largest VML path coordinate kept (coordinate-space units).

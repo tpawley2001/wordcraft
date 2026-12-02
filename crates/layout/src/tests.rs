@@ -66,6 +66,7 @@ mod compress_punct_squeeze;
 mod contextual_section;
 mod continuous_after_notes;
 mod continuous_resized_section;
+mod custgeom_text_rect;
 mod custom_note_marks;
 mod decimal_tab_number;
 mod default_note_separator;
