@@ -648,7 +648,10 @@ impl<'a> StyleResolver<'a> {
         let table = table.map(|t| CharProps { style: None, ..t.clone() }).unwrap_or_default();
         let (_, para) = self.para_style_props_over(para_style.unwrap_or("Normal"), ParaProps::default(), CharProps::default());
         let mut run = CharProps::default();
-        if let Some(cs) = run_style {
+        // Word ignores a run style that names a paragraph (or any non-character) style, linked or
+        // not: the run gets only its paragraph's formatting (Word-measured). The stored reference
+        // is kept for saving.
+        if let Some(cs) = run_style.filter(|cs| self.get(cs).is_some_and(|s| s.kind == StyleKind::Character)) {
             for s in self.chain(cs) {
                 if s.kind == StyleKind::Character || s.kind == StyleKind::Paragraph {
                     run.overlay(&s.chr);

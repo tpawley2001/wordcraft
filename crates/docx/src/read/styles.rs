@@ -278,6 +278,7 @@ impl Reader<'_> {
         for st in sheet.styles.iter_mut().filter(|s| flagged.contains(&s.kind) && english_defaults.contains(&s.id)) {
             st.default = true;
         }
+        cut_based_on_loops(&mut sheet);
         // Styles that give only a list level take the list from the style they are based on
         // (Heading 3: level 3 of Heading 2's outline list).
         // With no list in the chain, Word shows no number but keeps the level in the style, so
@@ -677,6 +678,66 @@ fn english_default(kind: StyleKind, id: &str) -> bool {
 /// leaves the label at the paragraph's left edge, as Word shows it), no text.
 fn default_level(_i: usize) -> Level {
     Level { indent: 0.0, hanging: 0.0, text: String::new(), ..Level::default() }
+}
+
+/// A `w:basedOn` loop is an error (ECMA-376 Part 1 §17.7.4.3) that Word repairs by cutting one link
+/// per loop, chosen by the order of the styles part (Word-measured): from each style not yet
+/// reached, in file order, follow the bases; when the next base is already on the path, the style
+/// before the current one on the path loses its base. Paragraph and character styles only; table
+/// and numbering styles are resolved as before.
+fn cut_based_on_loops(sheet: &mut StyleSheet) {
+    let n = sheet.styles.len();
+    let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::with_capacity(n);
+    for (i, s) in sheet.styles.iter().enumerate() {
+        index.entry(s.id.as_str()).or_insert(i);
+    }
+    let walked = |k: StyleKind| matches!(k, StyleKind::Paragraph | StyleKind::Character);
+    // 0: not reached, 1: on the current path, 2: finished.
+    let mut state = vec![0u8; n];
+    let mut cuts = Vec::new();
+    for start in 0..n {
+        if state.get(start) != Some(&0) || sheet.styles.get(start).is_none_or(|s| !walked(s.kind)) {
+            continue;
+        }
+        let mut path = vec![start];
+        if let Some(st) = state.get_mut(start) {
+            *st = 1;
+        }
+        let mut cur = start;
+        loop {
+            let next = sheet.styles.get(cur).and_then(|s| s.based_on.as_deref()).and_then(|b| index.get(b).copied());
+            let Some(next) = next else { break };
+            if sheet.styles.get(next).is_none_or(|s| !walked(s.kind)) {
+                break;
+            }
+            match state.get(next) {
+                Some(1) => {
+                    // The loop closes: cut the link that led to the current style (a style based
+                    // on itself loses that base).
+                    cuts.push(if path.len() >= 2 { path.get(path.len() - 2).copied().unwrap_or(cur) } else { cur });
+                    break;
+                }
+                Some(0) => {
+                    path.push(next);
+                    if let Some(st) = state.get_mut(next) {
+                        *st = 1;
+                    }
+                    cur = next;
+                }
+                _ => break,
+            }
+        }
+        for i in path {
+            if let Some(st) = state.get_mut(i) {
+                *st = 2;
+            }
+        }
+    }
+    for i in cuts {
+        if let Some(s) = sheet.styles.get_mut(i) {
+            s.based_on = None;
+        }
+    }
 }
 
 /// WordCraft used to save Table Grid with no base, so Word gave those tables no cell margins though
