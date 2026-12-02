@@ -988,6 +988,10 @@ pub struct WordApp {
     /// The file on disk the document was read from or saved to. A document opened from bytes
     /// (`file.open` with `data`) only names a file, so the AutoSave switch can't cover it.
     read_from: Option<std::path::PathBuf>,
+    /// The file the last Save or Save As wrote. Save As offers its name and type (#7772) when it
+    /// is the document's own file (a plain-text file saved, not one merely opened) or a copy of a
+    /// document with no file of its own (Markdown from a new document stays a copy, #2376).
+    last_saved: Option<std::path::PathBuf>,
     /// Web: saves the browser's picker hasn't finished yet ([`async_saves`], #1315).
     saves_in_flight: Vec<SaveInFlight>,
     /// File Conversion's last choice and the plain-text files saved with it ([`file_conversion`]).

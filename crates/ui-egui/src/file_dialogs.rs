@@ -647,13 +647,26 @@ impl WordApp {
 
     /// Ask where to save, save there, then do `after`.
     pub(crate) fn save_as(&mut self, after: AfterSave) -> Asked {
-        let name = self.default_save_name();
-        // Start in the open file's folder (#4143); a document never saved has none. A path opened
-        // as `one.docx` has an empty parent, so it's made absolute first.
-        let dir =
-            self.session.path.as_deref().and_then(|p| std::path::absolute(p).ok()).and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()));
+        let (name, dir) = self.save_as_request();
         let after = AfterPick::save_as(after, self.session.document_id(), &name);
         self.ask_file(FileDialogRequest::Save { name, dir }, after)
+    }
+
+    /// What Save As offers: the name (whose type comes first in the type list) and the folder to
+    /// start in. Browse… and `ui.fileBrowser` with `purpose="save"` ask the same.
+    pub(crate) fn save_as_request(&self) -> (String, Option<String>) {
+        // A document saved in this window is offered that file's name and type again (#7772): its
+        // own file (a .txt saved, where one merely opened is offered .docx), or, with no file of
+        // its own, the copy it was saved as, in the copy's folder. A copy saved from a document
+        // with a file of its own leaves Save As on that file.
+        let own = self.session.path.as_deref();
+        let written = self.last_saved.as_deref().filter(|p| own.is_none_or(|o| o == *p));
+        let written_name = written.and_then(std::path::Path::file_name).map(|n| n.to_string_lossy().into_owned());
+        let name = written_name.unwrap_or_else(|| self.default_save_name());
+        // Start in the open file's folder (#4143), or the copy's; a document never saved has
+        // none. A path opened as `one.docx` has an empty parent, so it's made absolute first.
+        let dir = own.or(written).and_then(|p| std::path::absolute(p).ok()).and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()));
+        (name, dir)
     }
 
     /// The user templates folder (#2852): the one File › Options names, else the app's own.

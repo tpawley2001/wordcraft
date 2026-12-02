@@ -372,9 +372,10 @@ impl WordApp {
             "recipients" => (FileDialogRequest::Open { purpose: "recipients".into() }, AfterPick::Recipients),
             "object" => (FileDialogRequest::Open { purpose: "object".into() }, AfterPick::Object),
             "save" => {
-                let name = self.default_save_name();
+                // The same request as Save As (#7772).
+                let (name, dir) = self.save_as_request();
                 let after = AfterPick::save_as(crate::file_dialogs::AfterSave::Nothing, self.session.document_id(), &name);
-                (FileDialogRequest::Save { name, dir: None }, after)
+                (FileDialogRequest::Save { name, dir }, after)
             }
             "export" => {
                 let ext = pending.unwrap_or_else(|| "pdf".into());
