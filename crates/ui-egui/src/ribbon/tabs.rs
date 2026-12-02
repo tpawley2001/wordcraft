@@ -37,7 +37,7 @@ pub(super) fn reading_toolbar(app: &mut WordApp, ui: &mut Ui, t: Tokens) {
                             }
                         }
                     });
-                    // Column width and line spacing shape the reading columns only: Paper Layout keeps them.
+                    // Column width, text size and line spacing shape the reading columns only: Paper Layout keeps them (#7634).
                     let columns = layout == ReadLayout::Column;
                     ui.separator();
                     let w = app.session.view.read_column_width;
@@ -60,13 +60,15 @@ pub(super) fn reading_toolbar(app: &mut WordApp, ui: &mut Ui, t: Tokens) {
                     });
                     ui.separator();
                     let pct = (app.session.view.read_zoom * 100.0).round() as u32;
-                    ui.menu_button(format!("{}: {pct}%", tl!("Text size")), |ui| {
-                        for percent in [75, 90, 100, 110, 125, 150] {
-                            if ui.selectable_label(pct == percent, format!("{percent}%")).clicked() {
-                                let _ = app.run("view.readTextSize", json!({"value": percent}));
-                                ui.close();
+                    ui.add_enabled_ui(columns, |ui| {
+                        ui.menu_button(format!("{}: {pct}%", tl!("Text size")), |ui| {
+                            for percent in [75, 90, 100, 110, 125, 150] {
+                                if ui.selectable_label(pct == percent, format!("{percent}%")).clicked() {
+                                    let _ = app.run("view.readTextSize", json!({"value": percent}));
+                                    ui.close();
+                                }
                             }
-                        }
+                        });
                     });
                     ui.separator();
                     let spacing = app.session.view.read_line_spacing;

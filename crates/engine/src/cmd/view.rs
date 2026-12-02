@@ -122,12 +122,15 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view.readMode", "Read Mode", "View › Views", |s, _| mode(s, ViewMode::Print, true)).pure(),
         CommandSpec::new("view.readColumnWidth", "Reading Column Width", "Reading › Layout", read_column_width)
             .params(r#"{"value": "auto" | "narrow" | "medium" | "wide" | "page"}"#)
+            .when(columns_only)
             .pure(),
         CommandSpec::new("view.readTextSize", "Reading Text Size", "Reading › Layout", read_text_size)
             .params(r#"{"value": percent (75–150)}"#)
+            .when(columns_only)
             .pure(),
         CommandSpec::new("view.readLineSpacing", "Reading Line Spacing", "Reading › Layout", read_line_spacing)
             .params(r#"{"value": "document" | 1.0 | 1.25 | 1.5 | 2.0}"#)
+            .when(columns_only)
             .pure(),
         CommandSpec::new("view.readPageColor", "Reading Page Color", "Reading › Layout", read_page_color)
             .params(r#"{"value": "none" | "sepia" | "inverse"}"#)
@@ -723,6 +726,12 @@ fn read_page_color(s: &mut Session, v: &Value) -> CmdResult {
     s.view.read_page_color = color;
     s.prefs.read_page_color = color;
     Ok(json!({"pageColor": color}))
+}
+
+/// Column Width, Text Size and Line Spacing shape Read Mode's columns, not the printed pages, so
+/// Paper Layout refuses them (#7634).
+fn columns_only(s: &Session) -> Option<&'static str> {
+    (s.view.read_mode && s.view.read_layout == ReadLayout::Paper).then_some("only for Read Mode's Column Layout")
 }
 
 /// Read Mode › View › Layout. Paper Layout keeps Column Width and Line Spacing for when Column

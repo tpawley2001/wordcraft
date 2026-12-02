@@ -533,8 +533,10 @@ pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_re
     if app.session.view.immersive {
         opts.read_paper = Some(immersive_paper(&app.session.view.immersive_page_color, app.session.prefs.paper_color.color()));
     }
-    opts.display.dim_header = !dim_body;
-    opts.display.dim_body = dim_body;
+    // Read Mode shows the pages as they print, with nothing faded (#7634).
+    let reading = app.session.view.read_mode;
+    opts.display.dim_header = !dim_body && !reading;
+    opts.display.dim_body = dim_body && !reading;
     // Header & Footer › Show Document Text off: the body isn't drawn while a header or footer is edited.
     opts.display.hide_body = dim_body && !app.session.view.show_document_text;
     opts.display.picture_placeholders = app.ui.picture_placeholders;

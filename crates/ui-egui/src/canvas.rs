@@ -1075,7 +1075,8 @@ fn prepare_layout(app: &mut WordApp, ui: &Ui, full: Rect) -> std::sync::Arc<DocL
         && let Some(page) = reading_anchor_page(&layout, &anchor)
     {
         let step = if paper_layout(&app.session.view) {
-            paper_width(&layout) * app.canvas.scale + GAP
+            // The pages' own fitted scale: the last frame's may still be the columns' (#7634).
+            paper_width(&layout) * paper_scale(&layout, full.size()) + GAP
         } else {
             app.session.view.read_width * app.session.view.read_zoom.clamp(0.75, 1.5) * PX_PER_PT + GAP
         };

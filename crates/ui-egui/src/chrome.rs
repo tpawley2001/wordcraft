@@ -1098,26 +1098,34 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         };
                         let (inner, outer) = (("minus", "Zoom Out", false), ("plus", "Zoom In", true));
                         let (near, far) = if rtl { (inner, outer) } else { (outer, inner) };
+                        // Read Mode's printed pages are fitted to the window: the text size is for its columns (#7634).
+                        let sizable = !(reading && app.session.view.read_layout == wordcraft_engine::cmd::view::ReadLayout::Paper);
                         if shown(app, StatusItem::ZoomSlider) {
-                            if small_icon(ui, near.0, tl!(near.1)) {
-                                zoom_step(app, near.2);
-                            }
-                            // Reading zoom changes only reading presentation, never the normal view zoom.
-                            let mut v = if reading { app.session.view.read_zoom } else { app.canvas.scale / crate::canvas::PX_PER_PT };
-                            let slider =
-                                egui::Slider::new(&mut v, if reading { 0.75..=1.5 } else { 0.1..=5.0 }).logarithmic(!reading).show_value(false);
-                            ui.spacing_mut().slider_width = 110.0;
-                            let response = ui.add(slider);
-                            response.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), if reading { tl!("Text Size") } else { tl!("Zoom") })
+                            ui.add_enabled_ui(sizable, |ui| {
+                                if small_icon(ui, near.0, tl!(near.1)) {
+                                    zoom_step(app, near.2);
+                                }
+                                // Reading zoom changes only reading presentation, never the normal view zoom.
+                                let mut v = if reading { app.session.view.read_zoom } else { app.canvas.scale / crate::canvas::PX_PER_PT };
+                                let slider =
+                                    egui::Slider::new(&mut v, if reading { 0.75..=1.5 } else { 0.1..=5.0 }).logarithmic(!reading).show_value(false);
+                                ui.spacing_mut().slider_width = 110.0;
+                                let response = ui.add(slider);
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Slider,
+                                        ui.is_enabled(),
+                                        if reading { tl!("Text Size") } else { tl!("Zoom") },
+                                    )
+                                });
+                                if response.changed() {
+                                    let command = if reading { "view.readTextSize" } else { "view.zoom" };
+                                    let _ = app.run(command, json!({"value": (v * 100.0).round()}));
+                                }
+                                if small_icon(ui, far.0, tl!(far.1)) {
+                                    zoom_step(app, far.2);
+                                }
                             });
-                            if response.changed() {
-                                let command = if reading { "view.readTextSize" } else { "view.zoom" };
-                                let _ = app.run(command, json!({"value": (v * 100.0).round()}));
-                            }
-                            if small_icon(ui, far.0, tl!(far.1)) {
-                                zoom_step(app, far.2);
-                            }
                         }
                         if shown(app, StatusItem::Zoom) || shown(app, StatusItem::ZoomSlider) {
                             ui.add_space(10.0);
