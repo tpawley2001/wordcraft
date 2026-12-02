@@ -5,6 +5,7 @@ mod am_pm_word;
 mod para_indent_chars;
 mod asian_layout;
 mod goto_location;
+mod file_info_props;
 mod text_from_file_link;
 mod combine_characters;
 mod frames;
