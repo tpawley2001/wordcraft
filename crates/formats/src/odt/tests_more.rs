@@ -62,6 +62,7 @@ mod strokes;
 mod style_caps_sizes;
 mod style_look;
 mod style_shading_and_nested_shapes;
+mod table_flow;
 mod tables;
 mod tabs;
 mod text_boxes;
