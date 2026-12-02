@@ -382,6 +382,11 @@ impl Reader<'_> {
             // top-left `w:framePr` Apple Pages writes there would put every paragraph, the
             // headers' and footers' included, at the page's corner (#2360).
             sheet.default_para.frame = None;
+        } else if dd.child("w:pPrDefault").is_none() {
+            // A `w:docDefaults` without `w:pPrDefault` gets Word's own paragraph defaults
+            // (measured in Microsoft 365 Word, which also writes them back on save); an empty
+            // `w:pPrDefault` keeps none.
+            sheet.default_para = StyleSheet::word_builtin_default_para();
         }
     }
 

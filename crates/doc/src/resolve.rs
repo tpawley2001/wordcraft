@@ -481,13 +481,15 @@ impl StyleSheet {
         defaults
     }
 
+    /// Word's own paragraph defaults, from its Normal template, for a file that leaves them out
+    /// (ECMA-376 §17.7.5.1 leaves them to the application): 8 pt after, 278/240 auto lines.
+    pub fn word_builtin_default_para() -> ParaProps {
+        ParaProps { space_after: Some(8.0), line_spacing: Some(LineSpacing::Multiple(278.0 / 240.0)), ..ParaProps::default() }
+    }
+
     /// Document paragraph defaults without changing the source's explicit properties.
     pub fn effective_default_para(&self) -> ParaProps {
-        let mut defaults = if self.builtin_word_defaults {
-            ParaProps { space_after: Some(8.0), line_spacing: Some(LineSpacing::Multiple(278.0 / 240.0)), ..ParaProps::default() }
-        } else {
-            ParaProps::default()
-        };
+        let mut defaults = if self.builtin_word_defaults { Self::word_builtin_default_para() } else { ParaProps::default() };
         defaults.overlay(&self.default_para);
         defaults
     }

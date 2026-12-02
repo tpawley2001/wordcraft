@@ -434,7 +434,10 @@ impl Conv {
             let fonts = El { name: "w:rFonts".into(), attrs: attrs(f), kids: Vec::new() };
             let rpr = El { name: "w:rPr".into(), attrs: Vec::new(), kids: vec![Node::El(fonts)] };
             let rpr_default = El { name: "w:rPrDefault".into(), attrs: Vec::new(), kids: vec![Node::El(rpr)] };
-            kids.push(Node::El(El { name: "w:docDefaults".into(), attrs: Vec::new(), kids: vec![Node::El(rpr_default)] }));
+            // An empty `w:pPrDefault`: Word 2003 laid paragraphs out with no space after and
+            // single lines, not with the 8 pt and 278/240 a DOCX that leaves it out gets.
+            let ppr_default = El { name: "w:pPrDefault".into(), attrs: Vec::new(), kids: Vec::new() };
+            kids.push(Node::El(El { name: "w:docDefaults".into(), attrs: Vec::new(), kids: vec![Node::El(rpr_default), Node::El(ppr_default)] }));
         }
         if let Some(s) = root.child("w:styles") {
             for st in s.children("w:style") {
