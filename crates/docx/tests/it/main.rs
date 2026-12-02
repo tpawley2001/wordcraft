@@ -40,6 +40,7 @@ mod default_table_style;
 mod default_table_style_applies;
 mod deleted_rows_tracked;
 mod doc_defaults_builtin_font;
+mod doc_defaults_missing_ppr;
 mod doc_normal_table_saved;
 mod doc_vars;
 mod drawing_payload;
