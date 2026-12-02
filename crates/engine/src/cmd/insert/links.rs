@@ -220,6 +220,17 @@ const NOT_ONE_LINE: [char; 7] = {
     [LINE_BREAK, '\r', '\u{2029}', '\u{b}', PAGE_BREAK, COLUMN_BREAK, OBJ]
 };
 
+/// Whether the selection can be shown as one line of text in Insert Hyperlink's Text to display:
+/// it lies in one paragraph and holds no break, picture or field. Otherwise Word shows
+/// `<<Selection in Document>>` there and links the selection as it is.
+pub fn selection_fits_one_line(s: &Session) -> bool {
+    let (a, b) = s.sel.ordered();
+    if a.story != b.story || a.path != b.path {
+        return false;
+    }
+    s.doc.para(a.story, &a.path).and_then(|p| p.text.get(a.off..b.off)).is_none_or(|t| !t.contains(NOT_ONE_LINE))
+}
+
 /// The `text` to retype a selection with before linking it: only when it differs from the selected
 /// text and both fit in one line of one paragraph without pictures or fields, outside any field's
 /// result. Otherwise (as Word shows `<<Selection in Document>>`) the selection keeps its text.

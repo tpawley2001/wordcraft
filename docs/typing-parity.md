@@ -381,7 +381,10 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
   keeping its formatting (tracked with Track Changes on), and links it. The same text, text with
   a line break (typed or selected), a selection over several paragraphs, one holding a picture
   or field, or one inside a field's result keeps its text and is only linked, as Word shows
-  `<<Selection in Document>>` there (WordCraft's rule for those; not compared live)
+  `<<Selection in Document>>` there (WordCraft's rule for those; not compared live). The
+  dialog's Text to display shows that placeholder, read-only, for a selection of more than one
+  line or holding a picture or field, and for a link holding one (#8286;
+  `two_paragraphs_show_the_placeholder_and_keep_their_text`)
   (`a_link_on_a_selection_shows_the_text_to_display`, `a_link_over_two_paragraphs_keeps_their_text`,
   `a_retyped_link_text_is_tracked`, `a_link_keeps_a_selection_it_cannot_retype`).
 - A field covers only its own result: text typed or pasted with the caret just after a field
@@ -984,4 +987,5 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-20 | trivial | Paste: a table pasted over selected table cells overwrites them from the top-left cell, adding rows below as needed (Word's Overwrite Cells); a caret in one cell still nests the table (from #5738) |
 | 2026-11-29 | trivial | Enter at the start of a table that opens the document puts an empty paragraph above it, as in Word (from #8143) |
 | 2026-11-30 | trivial | Ctrl+Right and Ctrl+Left stop at a punctuation run as one stop with its spaces, treat `_` as punctuation and keep apostrophes in words, as Word measured (`word_stops_word`) |
+| 2026-12-01 | trivial | Insert › Link: a selection of more than one line, or holding a picture or field, shows `<<Selection in Document>>` read-only in Text to display (#8286) |
 | 2026-12-01 | trivial | Left/Right and Ctrl+Left/Right step over tracked text that No Markup, Simple Markup or Original hides, as in Word (#8268) |

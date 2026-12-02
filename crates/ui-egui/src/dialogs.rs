@@ -970,6 +970,36 @@ impl Dialog {
         }
     }
 
+    /// Insert › Link, holding the link at the selection when there is one.
+    fn link(app: &WordApp) -> Dialog {
+        let found = wordcraft_engine::cmd::insert::link_at_selection(&app.session);
+        // A selection or link that can't be shown as one line of text (breaks, several
+        // paragraphs, pictures or fields) shows a read-only placeholder and keeps its text.
+        let fixed_text = match &found {
+            Some(l) => l.has_objects,
+            None => !wordcraft_engine::cmd::insert::selection_fits_one_line(&app.session),
+        };
+        let edit = found.is_some();
+        let (url, text) = found.map_or_else(|| ("https://".to_string(), app.session.selected_text()), |l| (l.url, l.text));
+        let text = if fixed_text { tl!("<<Selection in Document>>").to_string() } else { text };
+        let tip = wordcraft_engine::cmd::insert::selected_link_tip(&app.session);
+        Dialog::Link {
+            url,
+            text,
+            kind: LinkKind::Web,
+            email: String::new(),
+            subject: String::new(),
+            targets: None,
+            pick: None,
+            tip_opened: tip.clone(),
+            tip,
+            tip_edit: None,
+            edit,
+            fixed_text,
+            focus: true,
+        }
+    }
+
     pub fn open(name: &str, app: &mut WordApp) -> Option<Dialog> {
         if name == "break" {
             app.status_msg = None;
@@ -1187,27 +1217,7 @@ impl Dialog {
                     suppress_endnotes: sp.no_endnote == Some(true),
                 }
             }
-            "link" => {
-                let found = wordcraft_engine::cmd::insert::link_at_selection(&app.session);
-                let (edit, fixed_text) = (found.is_some(), found.as_ref().is_some_and(|l| l.has_objects));
-                let (url, text) = found.map_or_else(|| ("https://".to_string(), app.session.selected_text()), |l| (l.url, l.text));
-                let tip = wordcraft_engine::cmd::insert::selected_link_tip(&app.session);
-                Dialog::Link {
-                    url,
-                    text,
-                    kind: LinkKind::Web,
-                    email: String::new(),
-                    subject: String::new(),
-                    targets: None,
-                    pick: None,
-                    tip_opened: tip.clone(),
-                    tip,
-                    tip_edit: None,
-                    edit,
-                    fixed_text,
-                    focus: true,
-                }
-            }
+            "link" => Self::link(app),
             "bookmark" => Dialog::Bookmark { name: bookmark_at_caret(&app.session), by_location: false, hidden: false, deleted: false },
             "wordCount" => Dialog::WordCount { stats: app.session.run("review.wordCount", &json!({})).unwrap_or_default() },
             "browseObject" => {
@@ -1506,6 +1516,8 @@ mod tests_goto_location;
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_kashida_align;
+#[cfg(test)]
+mod tests_link_selection;
 #[cfg(test)]
 mod tests_mailing_blocks;
 #[cfg(test)]
