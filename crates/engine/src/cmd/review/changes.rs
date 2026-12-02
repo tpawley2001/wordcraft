@@ -1,5 +1,7 @@
 use super::{CmdError, CmdResult, InlineObject, Paragraph, Pos, Selection, Session, StoryRef, Value, fmt_revisions, json, p, pos_json, sel_result};
 
+mod retain;
+
 /// Accept or reject the tracked formatting and text of `from..to` in one paragraph (not its mark).
 /// With `nested`, rejecting text one revision inserted and another deleted rejects only the
 /// deletion, the change listed on top of the insertion: the text comes back as still inserted.
@@ -351,7 +353,10 @@ fn resolve_all(s: &mut Session, accept: bool) -> CmdResult {
             resolve_loose_blocks(blocks, accept)?;
         }
     }
-    s.doc.revisions.clear();
+    // Keep revision entries still referenced by surviving stories or metadata (e.g., Ruby or
+    // content-control run properties) and compact/remap the table; clear it directly when none
+    // survive.
+    retain::retain_referenced_revisions(&mut s.doc);
     s.clamp_selection();
     sel_result(s)
 }
