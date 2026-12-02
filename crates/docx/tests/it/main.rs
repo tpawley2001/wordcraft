@@ -55,6 +55,7 @@ mod ff_data_limits;
 mod field_code_paragraphs;
 mod fit_text;
 mod fixtures;
+mod floating_tables;
 mod font_alt_names;
 mod font_table_classes;
 mod footnote_layout_ww8;
