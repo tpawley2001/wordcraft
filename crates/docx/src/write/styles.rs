@@ -191,8 +191,9 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind], 
         style_trpr(w, &whole);
         // What covers every cell is the style's own `w:tcPr`: Word reads no `wholeTable` region.
         let whole_off = t.fills_off.get(&TablePart::WholeTable).copied();
-        if whole.fill.is_some() || whole_off.is_some() || whole.v_align.is_some() {
+        if whole.fill.is_some() || whole_off.is_some() || whole.v_align.is_some() || !t.diagonals.is_empty() {
             w.open("w:tcPr", &[]);
+            props::tc_borders(w, None, &t.diagonals);
             shd(w, whole.fill, whole_off);
             v_align(w, whole.v_align);
             w.close("w:tcPr");
@@ -206,7 +207,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind], 
             let ppr = ParaProps { align: f.align, ..ParaProps::default() };
             let has_rpr = props::has_rpr(&f.chr);
             let borders = f.borders;
-            let has_tc = f.fill.is_some() || off.is_some() || borders.is_some() || f.v_align.is_some();
+            let has_tc = f.fill.is_some() || off.is_some() || borders.is_some() || !f.diagonals.is_empty() || f.v_align.is_some();
             let rows = PartFormat { header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
             if !has_rpr && !has_tc && f.align.is_none() && rows.is_empty() {
                 stated_part_xml(w, t, part);
@@ -226,9 +227,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind], 
             style_trpr(w, &rows);
             if has_tc {
                 w.open("w:tcPr", &[]);
-                if let Some(bs) = borders {
-                    props::borders(w, "w:tcBorders", &bs, Some("w:insideH"), &[]);
-                }
+                props::tc_borders(w, borders.as_ref(), &f.diagonals);
                 shd(w, f.fill, off);
                 v_align(w, f.v_align);
                 w.close("w:tcPr");

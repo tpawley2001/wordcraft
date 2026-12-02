@@ -70,8 +70,8 @@ pub(super) struct Reader {
     pub(super) hf: Option<(usize, HeaderFooter, Box<Output>)>,
     /// The current section's headers and footers, in order.
     pub(super) hf_parts: Vec<(HeaderFooter, Vec<FBlock>)>,
-    /// The cell border side being described (`\clbrdrt`, `l`, `b`, `r`): its line style, width
-    /// and colour follow.
+    /// The cell border side being described (`\clbrdrt`, `l`, `b`, `r`; `\\` for the diagonal
+    /// `\cldglu`, `/` for `\cldgll`): its line style, width and colour follow.
     pub(super) cell_side: Option<char>,
     /// The page border side being described (`\pgbrdrt`, `l`, `b`, `r`), a section property:
     /// the border words that follow describe it until a paragraph or cell border side,
@@ -441,6 +441,12 @@ impl Reader {
                 _ => {}
             }
             return;
+        }
+        // A cell's diagonals.
+        match (self.page_side, self.cell_side) {
+            (None, Some('\\')) => return f(&mut self.def_cur.diagonals.tl2br),
+            (None, Some('/')) => return f(&mut self.def_cur.diagonals.tr2bl),
+            _ => {}
         }
         let (b, side) = match (self.page_side, self.cell_side) {
             // A header or footer doesn't set the body's section.
@@ -1160,6 +1166,10 @@ impl Reader {
                 _ => d.shading,
             };
             c.borders = d.cell_borders(table_borders);
+            c.diagonals = wordcraft_doc::props::CellDiagonals {
+                tl2br: d.diagonals.tl2br.filter(wordcraft_doc::props::Border::is_visible),
+                tr2bl: d.diagonals.tr2bl.filter(wordcraft_doc::props::Border::is_visible),
+            };
             c.fmt_change = old.as_ref().and_then(|o| o.defs.get(i)).and_then(|o| o.change_from(&d, table_borders)).map(|old| {
                 cells_changed = true;
                 Box::new(model::FmtChange { mark: mark.clone(), old })

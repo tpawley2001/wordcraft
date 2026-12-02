@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::props::{
-    Align, Border, BorderStyle, Borders, CharProps, LineSpacing, ParaProps, PropChange, Rgb, TabAlign, TabLeader, TabStop, TableLook, TextColor,
-    Underline, VAlign,
+    Align, Border, BorderStyle, Borders, CellDiagonals, CharProps, LineSpacing, ParaProps, PropChange, Rgb, TabAlign, TabLeader, TabStop, TableLook,
+    TextColor, Underline, VAlign,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -102,6 +102,10 @@ pub struct Style {
 #[serde(default, rename_all = "camelCase")]
 pub struct TableStyleParts {
     pub borders: Option<Borders>,
+    /// Diagonal borders of every cell: the style's own `w:tcPr/w:tcBorders` (a table's borders
+    /// have no place for them).
+    #[serde(skip_serializing_if = "CellDiagonals::is_empty")]
+    pub diagonals: CellDiagonals,
     /// Shading of every cell: the style's own `w:tcPr/w:shd`, the only table-wide shading Word
     /// paints (it reads no `wholeTable` region at all).
     pub fill: Option<Rgb>,
@@ -378,6 +382,9 @@ pub struct PartFormat {
     pub fill: Option<Rgb>,
     /// Cell borders (the whole table's are the table borders).
     pub borders: Option<Borders>,
+    /// Cell diagonal borders.
+    #[serde(skip_serializing_if = "CellDiagonals::is_empty")]
+    pub diagonals: CellDiagonals,
     /// Horizontal alignment of the cells' paragraphs (`w:pPr/w:jc`).
     pub align: Option<Align>,
     /// Vertical alignment in the cells (`w:tcPr/w:vAlign`).
@@ -406,6 +413,7 @@ impl PartFormat {
             }
             (b, p) => p.or(b),
         };
+        self.diagonals.overlay(&patch.diagonals);
         self.align = patch.align.or(self.align);
         self.v_align = patch.v_align.or(self.v_align);
         self.header = patch.header.or(self.header);
@@ -425,6 +433,7 @@ impl TableStyleParts {
             (b, p) => p.or(b),
         };
         self.borders = merge(self.borders, patch.borders);
+        self.diagonals.overlay(&patch.diagonals);
         self.header_borders = merge(self.header_borders, patch.header_borders);
         self.band_borders = merge(self.band_borders, patch.band_borders);
         self.band_size = patch.band_size.or(self.band_size);
@@ -507,6 +516,7 @@ impl TableStyleParts {
             chr: chr.clone(),
             fill,
             borders,
+            diagonals: extra.diagonals,
             align: extra.align,
             v_align: extra.v_align,
             header: extra.header,
@@ -517,6 +527,7 @@ impl TableStyleParts {
                 chr: CharProps::default(),
                 fill: self.fill,
                 borders: self.borders,
+                diagonals: self.diagonals,
                 align: None,
                 v_align: extra.v_align,
                 header: extra.header,
@@ -545,7 +556,14 @@ impl TableStyleParts {
     /// Replace part `p`'s formatting (for the whole table only its fill, borders and vertical
     /// alignment: [`Style::set_table_part`] stores the rest).
     pub fn set_part(&mut self, p: TablePart, f: PartFormat) {
-        let regional = PartFormat { align: f.align, v_align: f.v_align, header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
+        let regional = PartFormat {
+            align: f.align,
+            v_align: f.v_align,
+            header: f.header,
+            cant_split: f.cant_split,
+            diagonals: f.diagonals,
+            ..PartFormat::default()
+        };
         let PartFormat { chr, fill, borders, .. } = f.clone();
         if fill.is_some() {
             self.fills_off.remove(&p);
@@ -555,6 +573,7 @@ impl TableStyleParts {
             TablePart::WholeTable => {
                 self.fill = fill;
                 self.borders = borders;
+                self.diagonals = f.diagonals;
                 PartFormat { v_align: f.v_align, header: f.header, cant_split: f.cant_split, ..PartFormat::default() }
             }
             TablePart::FirstRow => {
@@ -1350,6 +1369,19 @@ mod tests {
         let json = serde_json::to_value(ParaProps { adjust_right_indent: Some(false), ..Default::default() }).unwrap();
         assert_eq!(json["adjustRightIndent"], false);
         assert_eq!(serde_json::from_value::<ParaProps>(json).unwrap().adjust_right_indent, Some(false));
+    }
+
+    #[test]
+    fn table_part_diagonal_borders_reach_the_cells() {
+        let tl2br = Border::single(1.0);
+        let tr2bl = Border::single(2.0);
+        let diagonals = CellDiagonals { tl2br: Some(tl2br), tr2bl: Some(tr2bl) };
+        for part in TablePart::ALL {
+            let mut parts = TableStyleParts::default();
+            parts.set_part(part, PartFormat { diagonals, ..PartFormat::default() });
+            assert_eq!(parts.part(part).diagonals, diagonals, "{part:?}");
+            assert!(parts.has_part(part), "{part:?}");
+        }
     }
 
     #[test]

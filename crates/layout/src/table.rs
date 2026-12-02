@@ -3,7 +3,7 @@
 //! moves whole rows or splits them between lines (`split_row`).
 
 use wordcraft_doc::numbering::Counters;
-use wordcraft_doc::props::{Align, Border, Borders, HeightRule, Rgb, TableFloat, TextDirection, TextFrame, VAlign, VMerge};
+use wordcraft_doc::props::{Align, Border, Borders, CellDiagonals, HeightRule, Rgb, TableFloat, TextDirection, TextFrame, VAlign, VMerge};
 use wordcraft_doc::styles::{PartSet, TableBands, TablePart, TableStyleProps};
 use wordcraft_doc::{Block, Blocks, Cell, Paragraph, Row, StoryRef, Table};
 use wordcraft_geom::Rect;
@@ -704,6 +704,8 @@ struct RegionLook {
     fill: Option<Rgb>,
     v_align: Option<VAlign>,
     borders: Vec<(TablePart, Borders)>,
+    /// The cells' diagonals, the whole table's included.
+    diagonals: CellDiagonals,
 }
 
 /// A cell's shading: its own colour, else its table style's (`styled`), unless its own No Color
@@ -713,12 +715,13 @@ fn cell_fill(props: &wordcraft_doc::props::CellProps, styled: Option<Rgb>) -> Op
 }
 
 fn region_look(st: &TableStyleProps, region: Region) -> RegionLook {
-    let mut out = RegionLook { fill: None, v_align: None, borders: Vec::new() };
+    let mut out = RegionLook { fill: None, v_align: None, borders: Vec::new(), diagonals: CellDiagonals::default() };
     for part in region.iter() {
         let f = st.part(part);
         // A part that says "no colour" with `w:fill="auto"` covers the parts below it.
         out.fill = st.parts.fill_over(part, out.fill);
         out.v_align = f.v_align.or(out.v_align);
+        out.diagonals.overlay(&f.diagonals);
         // The whole table's borders are the table borders, applied on their own.
         if part != TablePart::WholeTable
             && let Some(b) = f.borders
@@ -902,6 +905,8 @@ struct CellBox {
     valign: VAlign,
     fill: Option<Rgb>,
     borders: Borders,
+    /// Its diagonals: its own, else its table style's.
+    diagonals: CellDiagonals,
     vmerge: VMerge,
     margins: [f32; 4],
     g: usize,
@@ -1877,6 +1882,7 @@ fn layout_shown(
                 valign: cell.props.valign.or_else(|| look.and_then(|l| l.v_align)).unwrap_or_default(),
                 fill,
                 borders,
+                diagonals: cell.props.diagonals.or(look.map(|l| l.diagonals).unwrap_or_default()),
                 vmerge: cell.props.vmerge,
                 margins,
                 g,
@@ -2389,6 +2395,16 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 (false, true) => Rect::new(c.x, 0.0, c.w, rh),
                 (false, false) => Rect::new(c.x, 0.0, c.w, span_h),
             };
+            // The diagonals run corner to corner of the cell, once across a vertical merge.
+            if c.vmerge != VMerge::Continue {
+                let (top, bottom) = (cell_rect.y, cell_rect.bottom());
+                if let Some(e) = c.diagonals.tl2br.filter(Border::is_visible) {
+                    items.push(Placed::Rule { x0: cell_rect.x, y0: top, x1: cell_rect.right(), y1: bottom, border: e });
+                }
+                if let Some(e) = c.diagonals.tr2bl.filter(Border::is_visible) {
+                    items.push(Placed::Rule { x0: cell_rect.right(), y0: top, x1: cell_rect.x, y1: bottom, border: e });
+                }
+            }
             items.push(Placed::Cell {
                 rect: cell_rect,
                 covered: c.vmerge == VMerge::Continue,
@@ -2905,11 +2921,14 @@ struct RuleCut {
 
 /// The parts of border `it` of a row split at `at.cut`: for the part left on the page (`a`) and
 /// for the continuation (`b`). Horizontal: the top edge stays, the bottom edge moves, and both
-/// fragments close. Vertical: cut in two.
+/// fragments close. Vertical: cut in two. Diagonal (a cell's `tl2br`/`tr2bl`): cut in two where
+/// it crosses the cut, the continuation starting where the moved line meets the part's top.
 fn split_rule(it: &Placed, at: &RuleCut, a: &mut Vec<Placed>, b: &mut Vec<Placed>) {
     let Placed::Rule { x0, y0, x1, y1, border } = it else { return };
     let rule = |y0: f32, y1: f32| Placed::Rule { x0: *x0, y0, x1: *x1, y1, border: *border };
-    if (y0 - y1).abs() >= 0.01 {
+    if (y0 - y1).abs() >= 0.01 && (x0 - x1).abs() >= 0.01 {
+        split_diagonal_rule((*x0, *y0, *x1, *y1), *border, at, a, b);
+    } else if (y0 - y1).abs() >= 0.01 {
         let (t, bt) = (y0.min(*y1), y0.max(*y1));
         if t < at.cut {
             a.push(rule(t, bt.min(at.cut)));
@@ -2934,6 +2953,23 @@ fn split_rule(it: &Placed, at: &RuleCut, a: &mut Vec<Placed>, b: &mut Vec<Placed
         }
     } else {
         b.push(rule(y0 - at.shift, y1 - at.shift));
+    }
+}
+
+/// [`split_rule`] for a diagonal line from `(x0, y0)` to `(x1, y1)`.
+fn split_diagonal_rule((x0, y0, x1, y1): (f32, f32, f32, f32), border: Border, at: &RuleCut, a: &mut Vec<Placed>, b: &mut Vec<Placed>) {
+    // From its top end to its bottom end.
+    let ((xt, top), (xb, bottom)) = if y0 <= y1 { ((x0, y0), (x1, y1)) } else { ((x1, y1), (x0, y0)) };
+    let x_at = |y: f32| xt + (xb - xt) * (y - top) / (bottom - top);
+    if top < at.cut {
+        let end = bottom.min(at.cut);
+        a.push(Placed::Rule { x0: xt, y0: top, x1: x_at(end), y1: end, border });
+    }
+    if bottom > at.cut {
+        let shift = if bottom >= at.height - 0.01 { at.rest } else { at.shift };
+        // What moves above the continuation's top is not drawn.
+        let start = top.max(at.cut).max(shift).min(bottom);
+        b.push(Placed::Rule { x0: x_at(start), y0: start - shift, x1: xb, y1: bottom - shift, border });
     }
 }
 

@@ -797,6 +797,11 @@ fn every_table_style_part_round_trips() {
             v_align: valigns.get(i % 3).copied(),
             header: Some(i % 2 == 0),
             cant_split: (i % 3 != 2).then_some(i % 3 == 0),
+            // Every part's cell diagonals too (the whole table's in the style's own `w:tcPr`).
+            diagonals: wordcraft_doc::props::CellDiagonals {
+                tl2br: (i % 2 == 0).then(|| Border::single(0.5 + i as f32 / 8.0)),
+                tr2bl: (i % 3 == 0).then_some(Border { style: BorderStyle::Dotted, width: 1.0, color: Some(Rgb(0, n, 0)), space: 0.0 }),
+            },
         };
         st.set_table_part(part, f);
     }
@@ -3903,4 +3908,55 @@ fn table_of_authorities_field_spans_its_entries() {
     let r = wordcraft_docx::read(&bytes).unwrap();
     assert_eq!(paras(&r).iter().map(|p| p.plain_text()).collect::<Vec<_>>(), paras(&d).iter().map(|p| p.plain_text()).collect::<Vec<_>>());
     assert_eq!(document_xml(&wordcraft_docx::write(&r).unwrap()), xml, "a second save changes nothing");
+}
+
+#[test]
+fn cell_diagonal_borders_survive_json_two_saves_and_unrelated_edits() {
+    use wordcraft_doc::props::CellDiagonals;
+    use wordcraft_doc::styles::TableStyleParts;
+    let down = Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(0x11, 0x22, 0x33)), ..Default::default() };
+    let up = Border { style: BorderStyle::Dashed, width: 0.75, color: Some(Rgb(0x44, 0x55, 0x66)), ..Default::default() };
+    let mut d = Document::new();
+    Arc::make_mut(&mut d.styles).styles.push(Style {
+        id: "DiagonalGrid".into(),
+        name: "Diagonal Grid".into(),
+        kind: StyleKind::Table,
+        table: Some(TableStyleParts { diagonals: CellDiagonals { tl2br: Some(up), tr2bl: Some(down) }, ..Default::default() }),
+        ..Default::default()
+    });
+    let mut table = Table::new(1, 1, 100.0);
+    table.props.style = Some("DiagonalGrid".into());
+    if let Some(cell) = table.rows.get_mut(0).and_then(|r| r.cells.get_mut(0)) {
+        cell.props.diagonals = CellDiagonals { tl2br: Some(down), tr2bl: Some(up) };
+        cell.props.shading = Some(Rgb(0xF0, 0xF0, 0xF0));
+        cell.blocks = vec![para_block(Paragraph::with_text("crossed", CharProps::default()))];
+    }
+    d.body = vec![Arc::new(Block::Table(table))];
+
+    let json = serde_json::to_vec(&d).expect("serialize document");
+    let bytes = wordcraft_docx::write(&d).expect("write");
+    let styles = part_xml(&bytes, "word/styles.xml");
+    assert!(styles.contains("<w:tcBorders><w:tl2br") && styles.contains("<w:tr2bl"), "table style diagonals use cell borders: {styles}");
+    assert!(
+        !styles.contains("<w:tblBorders><w:tl2br") && !styles.contains("<w:tblBorders><w:tr2bl"),
+        "table-border diagonals are schema-invalid: {styles}"
+    );
+    let document = document_xml(&bytes);
+    assert!(document.contains("<w:tl2br") && document.contains("<w:tr2bl"), "cell diagonals stay in w:tcBorders");
+    let mut got: Document = serde_json::from_slice(&json).expect("deserialize document");
+    for cycle in 0..2 {
+        got = rt(&got);
+        let table = got.body.first().and_then(|b| b.as_table()).expect("table");
+        let cell = table.rows.first().and_then(|r| r.cells.first()).expect("cell");
+        assert_eq!(cell.props.diagonals.tl2br, Some(down));
+        assert_eq!(cell.props.diagonals.tr2bl, Some(up));
+        assert_eq!(cell.props.shading, Some(Rgb(0xF0, 0xF0, 0xF0)));
+        assert_eq!(cell.blocks.first().and_then(|b| b.as_para()).map(Paragraph::plain_text).as_deref(), Some("crossed"));
+        let style_diagonals = got.styles.styles.iter().find(|s| s.id == "DiagonalGrid").and_then(|s| s.table.as_ref()).map(|t| t.diagonals);
+        assert_eq!(style_diagonals.and_then(|d| d.tl2br), Some(up));
+        assert_eq!(style_diagonals.and_then(|d| d.tr2bl), Some(down));
+        if cycle == 0 {
+            Arc::make_mut(&mut got.styles).styles.iter_mut().find(|s| s.id == "DiagonalGrid").expect("table style").name = "Edited Grid".into();
+        }
+    }
 }

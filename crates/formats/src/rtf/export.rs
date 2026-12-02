@@ -1433,6 +1433,16 @@ impl Writer {
         border_words(prefix, side, b, prefix.starts_with("brdr"), &mut self.t, out);
     }
 
+    /// A cell's diagonals, after its sides: `\cldglu` from the upper-left corner, `\cldgll` from
+    /// the lower-left.
+    fn cell_diagonals(&mut self, d: &wordcraft_doc::props::CellDiagonals, out: &mut String) {
+        for (side, b) in [('u', d.tl2br), ('l', d.tr2bl)] {
+            if let Some(border) = b.filter(wordcraft_doc::props::Border::is_visible) {
+                self.write_border("cldgl", side, border, out);
+            }
+        }
+    }
+
     fn cell_borders(&mut self, borders: Option<&wordcraft_doc::props::Borders>, borderless: bool, out: &mut String) {
         if let Some(b) = borders {
             for (side, opt) in [('t', &b.top), ('l', &b.left), ('b', &b.bottom), ('r', &b.right)] {
@@ -2665,6 +2675,7 @@ impl Writer {
                 _ => {}
             }
             self.cell_borders(borders, t.borderless, out);
+            self.cell_diagonals(&c.diagonals, out);
             if let Some(s) = shading {
                 let i = self.t.color(s);
                 out.push_str(&format!("\\clcbpat{i}"));

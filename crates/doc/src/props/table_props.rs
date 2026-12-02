@@ -1,6 +1,6 @@
 use super::char_props::PropChange;
 use super::color::Rgb;
-use super::para_props::{Align, Borders};
+use super::para_props::{Align, Border, Borders};
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -347,6 +347,10 @@ pub struct CellProps {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub shading_auto: bool,
     pub borders: Option<Borders>,
+    /// The cell's diagonal borders (`w:tcBorders/w:tl2br`, `w:tr2bl`): kept apart from
+    /// `borders`, which are the grid's edges.
+    #[serde(skip_serializing_if = "CellDiagonals::is_empty")]
+    pub diagonals: CellDiagonals,
     /// Vertical alignment (`w:vAlign`); `None` follows the table style, else top. An explicit
     /// `Top` beats the style.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -386,6 +390,36 @@ pub struct CellProps {
     /// A tracked vertical merge or split of the cell (`w:cellMerge`, §17.13.5.3).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge_change: Option<Box<CellMergeChange>>,
+}
+
+/// A table cell's diagonal borders (Borders › Diagonal Down and Diagonal Up): DOCX `w:tl2br`
+/// and `w:tr2bl` in `w:tcBorders` (ECMA-376 Part 1 §17.4.74, §17.4.80), RTF `\cldglu` and
+/// `\cldgll`. Each runs corner to corner of the cell, across a vertically merged one whole.
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CellDiagonals {
+    /// From the top-left corner to the bottom-right (`w:tl2br`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tl2br: Option<Border>,
+    /// From the top-right corner to the bottom-left (`w:tr2bl`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tr2bl: Option<Border>,
+}
+
+impl CellDiagonals {
+    pub fn is_empty(&self) -> bool {
+        self.tl2br.is_none() && self.tr2bl.is_none()
+    }
+    /// Each diagonal `patch` sets wins.
+    pub fn overlay(&mut self, patch: &CellDiagonals) {
+        self.tl2br = patch.tl2br.or(self.tl2br);
+        self.tr2bl = patch.tr2bl.or(self.tr2bl);
+    }
+    /// Each diagonal `self` leaves unset taken from `below`.
+    #[must_use]
+    pub fn or(self, below: CellDiagonals) -> CellDiagonals {
+        CellDiagonals { tl2br: self.tl2br.or(below.tl2br), tr2bl: self.tr2bl.or(below.tr2bl) }
+    }
 }
 
 /// A tracked change of a cell's vertical merge (`w:cellMerge`, ECMA-376 §17.13.5.3): whether the

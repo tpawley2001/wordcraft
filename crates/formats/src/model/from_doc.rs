@@ -1478,6 +1478,8 @@ const WORD_CELL_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
 struct StyledCell {
     fill: Option<wordcraft_doc::props::Rgb>,
     borders: wordcraft_doc::props::Borders,
+    /// The style's diagonals for the cell (its own are applied over them).
+    diagonals: wordcraft_doc::props::CellDiagonals,
     v_align: Option<wordcraft_doc::props::VAlign>,
     chr: CharProps,
     align: Option<wordcraft_doc::Align>,
@@ -1496,6 +1498,7 @@ fn styled_cell(t: &Table, style: Option<&wordcraft_doc::styles::TableStyleProps>
     let mut out = StyledCell {
         fill: None,
         borders: Borders::default(),
+        diagonals: Default::default(),
         v_align: None,
         chr: CharProps::default(),
         align: None,
@@ -1511,6 +1514,7 @@ fn styled_cell(t: &Table, style: Option<&wordcraft_doc::styles::TableStyleProps>
             out.v_align = f.v_align.or(out.v_align);
             out.chr.overlay(&f.chr);
             out.align = f.align.or(out.align);
+            out.diagonals.overlay(&f.diagonals);
             if part != TablePart::WholeTable
                 && let Some(b) = f.borders
             {
@@ -1625,6 +1629,8 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 // A cell's own "no colour" (`w:fill="auto"`) covers its table style's fill.
                 shading: c.props.shading.or_else(|| if c.props.shading_auto { None } else { styled.as_ref().and_then(|s| s.fill) }),
                 borders: styled.as_ref().map(|s| s.borders).or(c.props.borders),
+                // The cell's own diagonals, else its table style's.
+                diagonals: c.props.diagonals.or(styled.as_ref().map(|s| s.diagonals).unwrap_or_default()),
                 valign: c.props.valign.or(styled.as_ref().and_then(|s| s.v_align)),
                 // Formats that keep cell padding get each cell's, its table's or Word's default.
                 margins: tracked.paras.then(|| c.props.resolved_margins(t.props.cell_margins.unwrap_or(WORD_CELL_MARGINS))),
