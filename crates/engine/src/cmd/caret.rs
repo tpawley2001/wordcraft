@@ -215,7 +215,7 @@ fn lr(s: &mut Session, v: &Value, is_left: bool) -> CmdResult {
     {
         return r;
     }
-    let to = if is_left { left(s, &from) } else { right(s, &from) };
+    let to = past_hidden(s, &from, if is_left { left } else { right });
     // Text a collapsed heading hides is skipped (#1745).
     let to = shown_pos(s, &from, to, false);
     // Moving right onto a wrap end shows the caret after the previous line's last character;
@@ -302,13 +302,70 @@ fn right(s: &mut Session, p: &Pos) -> Pos {
 }
 
 fn word_left(s: &mut Session, p: &Pos) -> Pos {
+    past_hidden(s, p, word_left_step)
+}
+
+fn word_right(s: &mut Session, p: &Pos) -> Pos {
+    past_hidden(s, p, word_right_step)
+}
+
+/// The byte ranges of `p`'s paragraph the view leaves out: tracked deletions with No Markup or
+/// Simple Markup (or those Track Changes Options hide), tracked insertions with Original. Uses
+/// the layout's rule, so the caret skips exactly the text that is not drawn.
+fn hidden_ranges(s: &Session, p: &Pos) -> Vec<std::ops::Range<usize>> {
+    let hide = s.hides_deleted_in(p.story);
+    if !hide.any() {
+        return Vec::new();
+    }
+    let Some(para) = s.doc.para_at(p) else { return Vec::new() };
+    para.run_ranges().filter(|(_, c)| hide.leaves_out(&s.doc, c.ins, c.del)).map(|(r, _)| r).collect()
+}
+
+/// `step` from `from`, repeated while it crosses only text the view hides, so the caret moves
+/// over what is shown, as in Word (#8268): a caret at either edge of hidden text is the same
+/// place on screen. A step to another paragraph (or none at all) ends the scan.
+fn past_hidden(s: &mut Session, from: &Pos, step: fn(&mut Session, &Pos) -> Pos) -> Pos {
+    let mut ranges = hidden_ranges(s, from);
+    let mut to = step(s, from);
+    if ranges.is_empty() {
+        return to;
+    }
+    ranges.sort_unstable_by_key(|r| r.start);
+    let len = s.doc.para_at(from).map_or(0, |p| p.len());
+    let mut at = from.clone();
+    for _ in 0..=len {
+        if to.story != from.story || to.path != from.path || to == at || shows_any(&ranges, at.off.min(to.off), at.off.max(to.off)) {
+            return to;
+        }
+        at = to;
+        to = step(s, &at);
+    }
+    to
+}
+
+/// Does any byte of `lo..hi` lie outside the sorted hidden `ranges`?
+fn shows_any(ranges: &[std::ops::Range<usize>], lo: usize, hi: usize) -> bool {
+    let mut cursor = lo;
+    for r in ranges {
+        if cursor >= hi {
+            return false;
+        }
+        if r.start > cursor {
+            return true;
+        }
+        cursor = cursor.max(r.end);
+    }
+    cursor < hi
+}
+
+fn word_left_step(s: &mut Session, p: &Pos) -> Pos {
     match s.doc.para_at(p) {
         Some(para) if para.before_invisible_markers(p.off) > 0 => Pos { off: para.word_start(p.off), ..p.clone() },
         _ => left(s, p),
     }
 }
 
-fn word_right(s: &mut Session, p: &Pos) -> Pos {
+fn word_right_step(s: &mut Session, p: &Pos) -> Pos {
     match s.doc.para_at(p) {
         Some(para) if para.after_invisible_markers(p.off) < para.len() => Pos { off: para.word_end(p.off), ..p.clone() },
         _ => right(s, p),
