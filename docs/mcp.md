@@ -278,7 +278,9 @@ those aren't given; `styles.modify` sets only what it is given.
 A **Border** is `{"style": …, "width": pt, "color": colour | null, "space": pt}` (`space` is
 the distance from the text). Missing fields are `none`, 0, no colour and 0, so a border needs a
 `width` above 0 to show. `style` is one of `none`, `single`, `double`, `dotted`, `dashed`,
-`thick`, `triple`, `dotDash`, `wave`.
+`thick`, `triple`, `dotDash`, `wave`, or `{"doubleWidths": {"inner": 14, "gap": 4, "outer": 1}}`.
+The `doubleWidths` parts are in twentieths of a point, read from ODT files; `width` is the
+nearest Word line's width, which DOCX and RTF write.
 
 ### ParaProps
 
