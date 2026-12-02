@@ -22,6 +22,14 @@ mod draw;
 mod nav;
 mod text;
 
+/// A link's clickable area on the current page: (left, top, right, bottom), its target, and the
+/// `Link` structure element its text is in, if tagged.
+pub(crate) struct LinkArea {
+    pub(crate) rect: (f32, f32, f32, f32),
+    pub(crate) target: String,
+    pub(crate) owner: Option<(usize, usize)>,
+}
+
 pub(crate) struct Exporter<'a> {
     pub(crate) doc: &'a Document,
     pub(crate) lay: &'a DocLayout,
@@ -63,8 +71,17 @@ pub(crate) struct Exporter<'a> {
     pub(crate) drawn_lines: HashSet<(StoryRef, DocPath, usize)>,
     /// Where the item being drawn is read ([`TagEntry::read`]).
     pub(crate) read: (usize, usize),
-    /// Link rectangles on the current page: (x0, y0, x1, y1, target).
-    pub(crate) links: Vec<(f32, f32, f32, f32, String)>,
+    /// Link areas on the current page.
+    pub(crate) links: Vec<LinkArea>,
+    /// The `Link` structure element the link text being drawn goes in: (entry, child index).
+    pub(crate) link_owner: Option<(usize, usize)>,
+    /// The `Link` element last opened, with its target: the next run of the same link in the
+    /// same paragraph continues it (a link across formatting changes or lines is one link).
+    pub(crate) open_link: Option<(usize, usize, String)>,
+    /// The `Link` element of each link run, in drawing order, by (structure entry, first line):
+    /// a header row repeated on a later page draws the same runs again, and the k-th run's
+    /// annotation joins the k-th run's `Link` of the first time.
+    pub(crate) link_runs: HashMap<(usize, usize), Vec<usize>>,
     /// The turns (turned cell text, rotated groups) around the items being drawn, composed: maps
     /// their own coordinates to the page's, so a link in turned text gets its area on the page.
     pub(crate) turn: [f32; 6],
@@ -305,6 +322,54 @@ impl Exporter<'_> {
         }
     }
 
+    /// Run `f` inside a Span of link text in the `Link` element at child `c` of structure entry
+    /// `i` (made there if it isn't yet), in language `lang` when given.
+    fn link_span(&mut self, s: &mut Surface, i: usize, c: usize, lang: Option<&str>, f: impl FnOnce(&mut Self, &mut Surface)) {
+        let id = s.start_tagged(ContentTag::Span(SpanTag::empty().with_lang(lang)));
+        f(self, s);
+        s.end_tagged();
+        if let Some(e) = self.tags.get_mut(i) {
+            match e.children.get_mut(c) {
+                Some(Node::Group(g)) => g.push(Node::Leaf(id)),
+                _ => e.children.push(Node::Group(TagGroup::with_children(Tag::Link, vec![Node::Leaf(id)]))),
+            }
+        }
+    }
+
+    /// The child index of the `Link` element for a run of link text to `target` in structure
+    /// entry `i`: the one the previous run opened when nothing came between them in the entry,
+    /// otherwise a new one at the end.
+    fn link_slot(&mut self, i: usize, target: &str) -> usize {
+        let len = self.tags.get(i).map_or(0, |e| e.children.len());
+        match &self.open_link {
+            Some((e, c, t)) if *e == i && c.checked_add(1) == Some(len) && t == target => *c,
+            _ => {
+                self.open_link = Some((i, len, target.to_string()));
+                len
+            }
+        }
+    }
+
+    /// Link text `d` to `target` in the paragraph at structure entry `idx`, first drawn on the
+    /// line at `l0`: in a `Link` element that also gets its annotation (see `link_slot`).
+    fn link_text(&mut self, s: &mut Surface, d: &Draw, idx: usize, l0: usize, target: &str) {
+        let c = self.link_slot(idx, target);
+        self.link_runs.entry((idx, l0)).or_default().push(c);
+        let lang = match d {
+            Draw::Glyphs { lang: Some(l), .. } if self.doc.styles.default_chr.lang.as_deref() != Some(&**l) => Some(&**l),
+            _ => None,
+        };
+        self.link_owner = Some((idx, c));
+        self.link_span(s, idx, c, lang, |me, s| me.draw(s, d));
+        self.link_owner = None;
+    }
+
+    /// Whether link text to `target` is tagged as a `Link`: only when it gets an annotation,
+    /// since a `Link` with nothing to follow would announce a link that isn't there.
+    fn tags_link(&self, target: &str) -> bool {
+        self.opts.tagged && self.opts.links && self.link_target(target).is_some()
+    }
+
     /// Glyphs `d` as the paragraph content at structure entry `idx`: a Span carrying their
     /// language when it isn't the document's, so a screen reader reads them in it.
     fn para_text(&mut self, s: &mut Surface, d: &Draw, idx: usize) {
@@ -437,10 +502,13 @@ impl Exporter<'_> {
 
     /// One draw of a paragraph's line, tagged for what it is: text as the paragraph's content
     /// (structure entry `idx`), pictures and figures on their own, anything else an artifact.
-    fn line_item(&mut self, s: &mut Surface, d: &Draw, idx: usize) {
+    fn line_item(&mut self, s: &mut Surface, d: &Draw, idx: usize, l0: usize) {
         match d {
             // A list item's number or bullet: its label, apart from its text.
             Draw::Glyphs { list_label: true, .. } => self.tagged(s, Role::Label(idx), None, |me, s| me.draw(s, d)),
+            // Link text: in a `Link` element with its annotation. Without an annotation (a print
+            // job, an unsafe target) it stays plain text.
+            Draw::Glyphs { link: Some(target), .. } if self.tags_link(target) => self.link_text(s, d, idx, l0, target),
             Draw::Glyphs { .. } => self.para_text(s, d, idx),
             // Turned text (a table cell's text direction): turned as a whole, its label, text
             // and pictures tagged as in straight lines (see `turned_lines`).
@@ -457,7 +525,7 @@ impl Exporter<'_> {
                 let Some(clip) = rect_path(rect) else { return };
                 s.push_clip_path(&clip, &FillRule::NonZero);
                 for it in items {
-                    self.line_item(s, it, idx);
+                    self.line_item(s, it, idx, l0);
                 }
                 s.pop();
             }
@@ -471,6 +539,34 @@ impl Exporter<'_> {
                 }
             }),
             _ => self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| me.draw(s, d)),
+        }
+    }
+
+    /// Draw `d` of a header row repeated on a later page: the same runs as the first time, so
+    /// the `k`-th link run's annotation joins the `Link` of the `k`-th link run in `runs` (the
+    /// structure entry and its `Link` child indices, as `link_runs` recorded them).
+    fn repeated_link_runs(&mut self, s: &mut Surface, d: &Draw, runs: &Option<(usize, Vec<usize>)>, k: &mut usize) {
+        match d {
+            Draw::Clip { rect, items } => {
+                let Some(clip) = rect_path(rect) else { return };
+                s.push_clip_path(&clip, &FillRule::NonZero);
+                for it in items {
+                    self.repeated_link_runs(s, it, runs, k);
+                }
+                s.pop();
+            }
+            _ => {
+                self.link_owner = match (runs, d) {
+                    (Some((i, slots)), Draw::Glyphs { link: Some(t), list_label: false, .. }) if self.tags_link(t) => {
+                        let c = slots.get(*k).map(|c| (*i, *c));
+                        *k = k.saturating_add(1);
+                        c
+                    }
+                    _ => None,
+                };
+                self.draw(s, d);
+                self.link_owner = None;
+            }
         }
     }
 
@@ -529,19 +625,23 @@ impl Exporter<'_> {
             match it {
                 // A table's header row repeated at the top of a later page: read once, where the
                 // table starts, and an artifact on the pages after (as Word exports it).
+                // Its links stay links: their annotations join the `Link` elements of the first time.
                 Placed::Lines { story, path, l0, .. } if path.cell().is_some() && !self.drawn_lines.insert((*story, path.clone(), *l0)) => {
+                    let runs = self.tag_index.get(&(*story, path.clone())).and_then(|i| self.link_runs.get(&(*i, *l0)).map(|r| (*i, r.clone())));
                     self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| {
+                        let mut k = 0usize;
                         for d in &draws {
-                            me.draw(s, d);
+                            me.repeated_link_runs(s, d, &runs, &mut k);
                         }
+                        me.link_owner = None;
                     });
                 }
-                Placed::Lines { story, path, para, .. } => {
+                Placed::Lines { story, path, para, l0, .. } => {
                     let idx = self.entry(*story, path, para);
                     self.inline_owner = Some(idx);
                     self.anchor = Some((*story, path.0.clone()));
                     for d in &draws {
-                        self.line_item(s, d, idx);
+                        self.line_item(s, d, idx, *l0);
                     }
                     self.inline_owner = None;
                     self.anchor = None;
