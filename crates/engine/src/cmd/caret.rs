@@ -283,13 +283,7 @@ fn left(s: &mut Session, p: &Pos) -> Pos {
     {
         return Pos { off: para.prev_boundary(p.off), ..p.clone() };
     }
-    match s.doc.prev_para(p.story, &p.path) {
-        Some(q) => {
-            let off = s.doc.para(p.story, &q).map(|x| x.len()).unwrap_or(0);
-            Pos { story: p.story, path: q, off }
-        }
-        None => p.clone(),
-    }
+    to_neighbor(s, p, true, true)
 }
 
 fn right(s: &mut Session, p: &Pos) -> Pos {
@@ -298,10 +292,33 @@ fn right(s: &mut Session, p: &Pos) -> Pos {
     {
         return Pos { off: para.next_boundary(p.off), ..p.clone() };
     }
-    match s.doc.next_para(p.story, &p.path) {
-        Some(q) => Pos { story: p.story, path: q, off: 0 },
-        None => p.clone(),
+    to_neighbor(s, p, false, true)
+}
+
+/// The end (`is_left`) or start of the paragraph before or after `p`'s. With `skip_gone`, a
+/// paragraph whose text and mark the view all leaves out (a wholly deleted paragraph in No
+/// Markup) is passed over, as in Word (#8743): the layout collapses it, so it has no caret stop.
+/// A paragraph whose mark stays shown keeps its stop, even with no visible text.
+fn to_neighbor(s: &Session, p: &Pos, is_left: bool, skip_gone: bool) -> Pos {
+    let story = p.story;
+    let next = |path: &wordcraft_doc::Path| if is_left { s.doc.prev_para(story, path) } else { s.doc.next_para(story, path) };
+    let Some(mut path) = next(&p.path) else { return p.clone() };
+    let hide = s.hides_deleted_in(story);
+    if skip_gone && hide.any() {
+        let gone = |path: &wordcraft_doc::Path| {
+            s.doc.para(story, path).is_some_and(|q| {
+                hide.leaves_out(&s.doc, q.mark.ins, q.mark.del)
+                    && q.runs.iter().all(|r| r.len == 0 || hide.leaves_out(&s.doc, r.props.ins, r.props.del))
+            })
+        };
+        while gone(&path) {
+            // Nothing shown past the gone paragraphs: the caret stays where it is.
+            let Some(after) = next(&path) else { return p.clone() };
+            path = after;
+        }
     }
+    let off = if is_left { s.doc.para(story, &path).map_or(0, wordcraft_doc::Paragraph::len) } else { 0 };
+    Pos { story, path, off }
 }
 
 fn word_left(s: &mut Session, p: &Pos) -> Pos {
@@ -383,14 +400,14 @@ fn shows_any(ranges: &[std::ops::Range<usize>], lo: usize, hi: usize) -> bool {
 fn word_left_step(s: &mut Session, p: &Pos) -> Pos {
     match s.doc.para_at(p) {
         Some(para) if para.before_invisible_markers(p.off) > 0 => Pos { off: para.word_start(p.off), ..p.clone() },
-        _ => left(s, p),
+        _ => to_neighbor(s, p, true, false),
     }
 }
 
 fn word_right_step(s: &mut Session, p: &Pos) -> Pos {
     match s.doc.para_at(p) {
         Some(para) if para.after_invisible_markers(p.off) < para.len() => Pos { off: para.word_end(p.off), ..p.clone() },
-        _ => right(s, p),
+        _ => to_neighbor(s, p, false, false),
     }
 }
 
