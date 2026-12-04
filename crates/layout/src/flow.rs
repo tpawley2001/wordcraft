@@ -1078,12 +1078,17 @@ impl<'a> Flow<'a> {
         // paragraph that goes on in the next column, even when the paragraph began in an earlier
         // one (#6821).
         let strict = Self::strict_widow_control(ctx, pb);
+        // Before it (mode 14), balancing never leaves one line of a paragraph begun in an earlier
+        // column of the page in a column with more after it, by a widow fix or otherwise: the
+        // columns grow instead. At the first column the last lines of a paragraph begun on the
+        // page before keep a widow rather than leave one line there (#6830).
+        let legacy = !strict && Self::balancing(pb) && ctx.doc.settings.compat_mode < 15;
         if fit.forced.is_none() && l1 < n && self.pl.rp.widow_control && n >= 2 {
             // A first line that only its own top-and-bottom object keeps from the next one stays
             // above the object, the rest going on (Word).
             if l1 - l0 == 1 && l0 == 0 && (!pb.fresh() || strict) && !fit.own_object_stop {
                 l1 = l0; // orphan: move the first line to the next page
-            } else if n - l1 == 1 && (l1 - l0 >= 3 || (l0 > 0 && l1 - l0 >= 2)) {
+            } else if n - l1 == 1 && (l1 - l0 >= 3 || (l0 > 0 && l1 - l0 >= 2 && !(legacy && pb.col == 0))) {
                 l1 -= 1; // widow: take one more line along
             } else if n - l1 == 1 && l0 == 0 && l1 - l0 == 2 && (!pb.fresh() || strict) {
                 // Neither split of a three-line paragraph is allowed (two and a widow, or an
@@ -1092,11 +1097,11 @@ impl<'a> Flow<'a> {
             }
             // One line of a continued paragraph, with more after it (what was left of two lines
             // after the widow line went along included): the rest moves with it.
-            if strict && l0 > 0 && l1 - l0 == 1 && l1 < n {
+            if (strict || (legacy && pb.col > 0)) && l0 > 0 && l1 - l0 == 1 && l1 < n {
                 l1 = l0;
             }
         }
-        let moved_on = strict && fit.l1 > l0 && l1 == l0;
+        let moved_on = (strict || legacy) && fit.l1 > l0 && l1 == l0;
         // A row (text both sides of a floating object) stays together.
         while l1 > l0 && l1 < n && self.pl.lines.get(l1).is_some_and(|l| l.beside) {
             l1 -= 1;
@@ -1150,7 +1155,13 @@ impl<'a> Flow<'a> {
     /// orphan control would split, at the top of a column as anywhere (#6821). Before compatibility
     /// mode 15 it splits them.
     fn strict_widow_control(ctx: &Ctx, pb: &PageBuilder) -> bool {
-        ctx.doc.settings.compat_mode >= 15 && !pb.relaxed && pb.balance.is_some_and(|(page, _)| page + 1 == pb.pages.len())
+        ctx.doc.settings.compat_mode >= 15 && Self::balancing(pb)
+    }
+
+    /// Whether the columns of this page are being balanced (`balance_columns`), the rules not
+    /// relaxed.
+    fn balancing(pb: &PageBuilder) -> bool {
+        !pb.relaxed && pb.balance.is_some_and(|(page, _)| page + 1 == pb.pages.len())
     }
 
     /// Nothing fits on this page: move to the next column or page, and place the floats again
