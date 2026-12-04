@@ -1951,15 +1951,23 @@ impl Scan {
     }
 
     /// Whether text after a right/centre tab grows leftwards into the tab's space first. Up to a
-    /// right or decimal stop it fits even past the right indent (Word: a TOC entry whose text ends
-    /// less than a digit short of the indent keeps its page number on its line when the stop is
-    /// at the margin); unshifted, the text after the tab ends at `x - room`.
+    /// right stop it fits even past the right indent (Word: a TOC entry whose text ends less than
+    /// a digit short of the indent keeps its page number on its line when the stop is at the
+    /// margin); unshifted, the text after the tab ends at `x - room`.
     fn absorbs(&self, pl: &ParaLayout, advance: f32) -> bool {
         self.pending_tab.is_some_and(|(tj, stop, _)| {
             let room = pl.clusters.get(tj).map(|t| t.adv).unwrap_or(0.0);
             match stop.align {
-                TabAlign::Right | TabAlign::Decimal => room >= advance || self.x - room + advance <= stop.pos + 0.01,
-                TabAlign::Center => room >= advance / 2.0 && self.x + advance / 2.0 <= self.right_edge + 0.01,
+                // Not where a floating object narrows the line: the text would run into it.
+                TabAlign::Right => room >= advance || (!self.narrowed && self.x - room + advance <= stop.pos + 0.01),
+                // A decimal tab's digits after the point run on past the stop: no fit up to it.
+                // Once the point is on the line the text no longer grows into the tab's room, so a
+                // number after other text that runs past the edge wraps with its tab; a tab that
+                // starts its line keeps its number.
+                TabAlign::Decimal => room >= advance && !(has_content(pl, self.c0, tj) && self.decimal.is_some_and(|d| d.tab == tj && d.found)),
+                // A centre tab that starts its line (moved on with its text) keeps its text with
+                // it, centred on the stop, rather than standing on a line of its own.
+                TabAlign::Center => room >= advance / 2.0 && (self.x + advance / 2.0 <= self.right_edge + 0.01 || !has_content(pl, self.c0, tj)),
                 _ => false,
             }
         })
@@ -2279,8 +2287,10 @@ impl Scan {
     fn shift_pending_tab(&mut self, pl: &mut ParaLayout) {
         let Some((tj, stop, tx)) = self.pending_tab else { return };
         let old = pl.clusters.get(tj).map(|c| c.adv).unwrap_or(0.0);
-        // `x` includes the room the tab has so far (a centre tab keeps its earlier measure).
-        let seg_w = self.x - tx - old;
+        // `x` includes the room the tab has so far; only a right tab's text is measured without
+        // it (a centre tab keeps its earlier measure; a decimal tab's text with no point yet
+        // gives its room up as it grows, so a number that can't reach its stop wraps).
+        let seg_w = self.x - tx - if stop.align == TabAlign::Right { old } else { 0.0 };
         let shift = match stop.align {
             TabAlign::Right => stop.pos - tx - seg_w,
             TabAlign::Center => stop.pos - tx - (self.x - tx) / 2.0,

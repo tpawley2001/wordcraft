@@ -979,6 +979,7 @@ fn label_char(rc: &Arc<ResolvedChar>, level: &CharProps) -> Arc<ResolvedChar> {
         && rc.underline_color == level.underline_color
         && rc.shading == level.shading.and_then(wordcraft_doc::props::Shade::rgb)
         && !rc.small_caps
+        && rc.kern == 0.0
     {
         return rc.clone();
     }
@@ -987,6 +988,11 @@ fn label_char(rc: &Arc<ResolvedChar>, level: &CharProps) -> Arc<ResolvedChar> {
     r.underline_color = level.underline_color;
     r.shading = level.shading.and_then(wordcraft_doc::props::Shade::rgb);
     r.small_caps = false;
+    // Word never kerns a list number, whatever the kerning of the paragraph mark or the level
+    // (measured in Word for Mac: "11)" in Times New Roman with kerning on is 16 pt wide, not
+    // the 15.55 pt of the kerned "11", so it passes a 312-twip hanging indent and the text goes on
+    // to the next tab stop).
+    r.kern = 0.0;
     Arc::new(r)
 }
 
@@ -1643,10 +1649,11 @@ fn break_positions<'r>(
     // Word breaks after an ordinary space whatever follows it, where UAX #14 keeps a space with
     // closing punctuation or a closing bracket after it (LB13: "status :=", "word ) ,") and an
     // opening bracket with the space after it (LB14: "( word"). Not before another space or a
-    // no-break space: the spaces stay together.
-    found.extend(
-        text.match_indices(' ').map(|(i, _)| i + 1).filter(|&i| text.get(i..).and_then(|t| t.chars().next()).is_some_and(|c| !c.is_whitespace())),
-    );
+    // no-break space: the spaces stay together; nor before a word joiner or a zero-width space,
+    // which UAX #14 never lets start a line (LB11, LB7).
+    found.extend(text.match_indices(' ').map(|(i, _)| i + 1).filter(|&i| {
+        text.get(i..).and_then(|t| t.chars().next()).is_some_and(|c| !c.is_whitespace() && !matches!(c, '\u{2060}' | '\u{FEFF}' | '\u{200B}'))
+    }));
     // The breaks added above come after UAX #14's: put them back in order.
     found.sort_unstable();
     found.dedup();
