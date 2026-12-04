@@ -291,6 +291,10 @@ const WORD: &[(NumFormat, u32, &str)] = &[
     (NumFormat::Hex, 9999, "270F"),
     (NumFormat::Hex, 10000, "2710"),
     (NumFormat::Hex, 12345, "3039"),
+    (NumFormat::Hex, 65534, "FFFE"),
+    (NumFormat::Hex, 65535, "FFFF"),
+    (NumFormat::Hex, 65536, ""),
+    (NumFormat::Hex, 70000, ""),
     (NumFormat::DecimalHalfWidth, 1, "1"),
     (NumFormat::DecimalHalfWidth, 2, "2"),
     (NumFormat::DecimalHalfWidth, 3, "3"),
@@ -396,6 +400,12 @@ fn new_formats_never_panic_or_come_out_empty() {
         NumFormat::Hex,
     ] {
         for n in [1, 46, 99_999, 1_000_000, u32::MAX] {
+            // Word writes nothing for a hexadecimal number past 65,535 (measured 2026-12-04:
+            // 65,535 is FFFF; 65,536, 70,000 and 1,048,575 come out empty).
+            if fmt == NumFormat::Hex && n > 0xFFFF {
+                assert!(fmt.format(n).is_empty(), "{fmt:?} {n}");
+                continue;
+            }
             assert!(!fmt.format(n).is_empty(), "{fmt:?} {n}");
         }
     }
