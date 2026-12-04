@@ -435,25 +435,48 @@ pub(crate) fn buttons(ui: &mut Ui, ok: &str) -> (bool, bool) {
     buttons_with_cancel(ui, ok, tl!("Cancel"))
 }
 
+/// [`buttons`] with the default button greyed out, and Enter doing nothing, while `enabled` is
+/// false (#3881): a dialog whose OK needs a value says so instead of swallowing the click.
+pub(crate) fn buttons_when(ui: &mut Ui, ok: &str, enabled: bool) -> (bool, bool) {
+    buttons_inner(ui, ok, tl!("Cancel"), enabled)
+}
+
 /// [`buttons`] with its second button reading `cancel` (Close, once a dialog that stays open
 /// has done something).
 pub(crate) fn buttons_with_cancel(ui: &mut Ui, ok: &str, cancel: &str) -> (bool, bool) {
+    buttons_inner(ui, ok, cancel, true)
+}
+
+fn buttons_inner(ui: &mut Ui, ok: &str, cancel: &str, enabled: bool) -> (bool, bool) {
     let mut r = (false, false);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
             // Enter and Escape belong to the Colors dialog while it is open above this one.
             let keys = !crate::colors::is_open(ui.ctx());
-            let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, ok)), cancel);
+            let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add_enabled(enabled, crate::widgets::primary_button(ui, ok)), cancel);
             if cancelb.clicked() || (keys && cancel_key_pressed(ui)) {
                 r.1 = true;
             }
-            if okb.clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+            if okb.clicked() || (keys && enabled && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                 r.0 = true;
             }
         });
     });
     r
+}
+
+/// A read-only dialog's footer (#3881): one Close, the default button, so Enter closes it as
+/// Escape does; there is nothing for a Cancel beside it to cancel.
+pub(super) fn read_only_close(ui: &mut Ui) -> bool {
+    ui.add_space(8.0);
+    // Enter and Escape belong to the Colors dialog while it is open above this one.
+    let keys = !crate::colors::is_open(ui.ctx());
+    let mut close = keys && (cancel_key_pressed(ui) || ui.input(|i| i.key_pressed(egui::Key::Enter)));
+    ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
+        close |= ui.add(crate::widgets::primary_button(ui, tl!("Close"))).clicked();
+    });
+    close
 }
 
 /// A dialog's single Close button (Escape too).

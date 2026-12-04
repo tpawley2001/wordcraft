@@ -3463,7 +3463,11 @@ fn word_count_keeps_include_text_boxes_setting_across_reopens() {
     assert!(!h.state().session.prefs.count_notes);
     assert!(word_count_is(&h, "3"), "excludes text boxes after unticking");
 
-    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    // Word Count is read-only: its footer has one Close (#3881). The title bar's × carries the
+    // name Close too; the footer's is the lower of the two.
+    let mut closes: Vec<_> = h.query_all_by_role_and_label(Role::Button, "Close").filter(|n| !n.accesskit_node().is_hidden()).collect();
+    closes.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+    closes.last().expect("the footer's Close").click();
     h.run_steps(3);
     assert!(!is_open(&h));
     assert!(!h.state().session.prefs.count_notes);
@@ -3577,4 +3581,50 @@ fn paragraph_dialog_takes_indents_in_characters() {
     h.run_steps(2);
     let p = props(h.state());
     assert_eq!((p.indent_first_chars, p.indent_first), (Some(0.0), Some(0.0)), "0 ch clears the 0.5\"");
+}
+
+/// The Word Count dialog is read-only: Close is the whole footer, not Close beside a Cancel
+/// that does the same thing (#3881).
+#[test]
+fn the_word_count_dialog_offers_no_cancel() {
+    use egui_kittest::kittest::{By, Queryable};
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+    let mut app = app_with("One two three");
+    app.dialog = Dialog::open("wordCount", &mut app);
+    let mut h = app_harness(app);
+    for _ in 0..4 {
+        h.step();
+    }
+    let by = |label: &'static str| By::new().role(egui::accesskit::Role::Button).label(label);
+    // The window controls carry a Close too, so count them.
+    assert!(h.query_all(by("Close")).count() >= 2, "Close closes it");
+    assert!(h.query(by("Cancel")).is_none(), "no pointless Cancel beside it");
+    assert!(h.query(by("OK")).is_none(), "and no second kind of close");
+}
+
+/// A dialog that needs a value greys out its default button rather than swallowing the click:
+/// Insert Merge Field's Insert stays disabled until a field is typed (#3881).
+#[test]
+fn a_dialog_that_needs_a_value_greys_out_its_default_button() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+    let mut app = app_with("Dear «Name»");
+    app.dialog = Some(Dialog::InsertMergeField { fields: vec!["Name".into()], field: String::new() });
+    let mut h = app_harness(app);
+    for _ in 0..4 {
+        h.step();
+    }
+    // The ribbon's Insert tab carries the same label, so count the greyed-out ones.
+    let greyed = |h: &egui_kittest::Harness<'_, WordApp>| {
+        use egui_kittest::kittest::By;
+        h.query_all(By::new().role(egui::accesskit::Role::Button).label("Insert")).filter(|n| n.accesskit_node().is_disabled()).count()
+    };
+    assert_eq!(greyed(&h), 1, "Insert is greyed out with an empty field");
+    if let Some(Dialog::InsertMergeField { field, .. }) = &mut h.state_mut().dialog {
+        field.push_str("Name");
+    }
+    for _ in 0..4 {
+        h.step();
+    }
+    assert_eq!(greyed(&h), 0, "typing a field enables Insert");
 }
