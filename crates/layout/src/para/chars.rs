@@ -581,6 +581,51 @@ pub fn substitute_face_with(doc: &Document, subs: &crate::FontSubstitutes, font:
     (r.substituted || family != font).then_some(r.face)
 }
 
+const THEME_FONTS_PASSTHROUGH: &str = "wordcraft:theme.fonts";
+
+/// The East Asian faces the theme's major or minor font scheme names, as `craft-docx` keeps them
+/// in `wordcraft:theme.fonts`: (the `a:ea` face, whether `name` is one of its faces, `a:ea` or a
+/// per-script `a:font`).
+fn theme_ea_faces<'a>(doc: &'a Document, major: bool, name: Option<&str>) -> (Option<&'a str>, bool) {
+    let Some(text) = doc.passthrough.get(THEME_FONTS_PASSTHROUGH).and_then(|b| std::str::from_utf8(b).ok()) else { return (None, false) };
+    let key = if major { "major" } else { "minor" };
+    let (mut ea, mut named) = (None, false);
+    for line in text.lines() {
+        let mut parts = line.splitn(4, '\t');
+        let (Some(k), Some(kind), Some(which), Some(face)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
+        if k != key || face.trim().is_empty() {
+            continue;
+        }
+        if kind == "face" && which == "ea" {
+            ea = ea.or(Some(face));
+        }
+        if (kind == "script" || (kind == "face" && which == "ea")) && name.is_some_and(|n| n.eq_ignore_ascii_case(face)) {
+            named = true;
+        }
+    }
+    (ea, named)
+}
+
+/// The East Asian font effective for a run: a `w:eastAsiaTheme` slot takes precedence over a
+/// `w:eastAsia` font, an inherited one included. The docx reader resolves a slot into `font_ea`
+/// (the theme's face for the document's East Asian script), so a `font_ea` the slot's theme
+/// scheme names stands; any other is an inherited named font the slot hides, and the theme's
+/// `a:ea` face is used instead. `None` when no font is named.
+pub(super) fn east_asian_font<'a>(doc: &'a Document, rc: &'a ResolvedChar) -> Option<&'a str> {
+    use wordcraft_doc::props::ThemeFont;
+    let named = rc.font_ea.as_deref().filter(|f| !f.trim().is_empty());
+    let Some(slot) = rc.font_ea_theme else { return named };
+    match slot {
+        ThemeFont::MajorEastAsia | ThemeFont::MinorEastAsia => {
+            let (ea, names) = theme_ea_faces(doc, slot.is_major(), named);
+            if names { named } else { ea }
+        }
+        ThemeFont::MajorAscii | ThemeFont::MajorHAnsi => Some(doc.settings.major_font.as_str()).filter(|f| !f.trim().is_empty()),
+        ThemeFont::MinorAscii | ThemeFont::MinorHAnsi => Some(doc.settings.minor_font.as_str()).filter(|f| !f.trim().is_empty()),
+        ThemeFont::MajorBidi | ThemeFont::MinorBidi => None,
+    }
+}
+
 /// The face Chinese, Japanese and Korean text is drawn in when its East Asian font (`w:eastAsia`)
 /// `font_ea` isn't installed and the run's font is `font`; `None` when `font_ea` is installed. As
 /// layout draws it: an East Asian font is looked up by name alone (the roman-font rule of

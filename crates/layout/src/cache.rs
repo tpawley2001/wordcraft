@@ -135,6 +135,10 @@ pub(crate) fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
     let outline = (opts.view == ViewMode::Outline).then(|| opts.outline.as_ref().is_some_and(|o| o.plain));
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);
+    // Theme fonts affect East Asian slot resolution (when `font_ea_theme` is set).
+    doc.settings.major_font.hash(&mut h);
+    doc.settings.minor_font.hash(&mut h);
+    doc.passthrough.get("wordcraft:theme.fonts").hash(&mut h);
     opts.show_hidden.hash(&mut h);
     opts.show_optional_hyphens.hash(&mut h);
     opts.hide_deleted.hash(&mut h);

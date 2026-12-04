@@ -465,15 +465,17 @@ impl<'a> Builder<'a> {
             (resolved.face, resolved.substituted || !family.eq_ignore_ascii_case(&r.font))
         });
         let primary_cs = resolved_cs.map(|(face, _)| face);
-        // Chinese, Japanese and Korean characters use the run's East Asian font (`w:eastAsia`) when
-        // it, or the font table alternate it is drawn in (#2702), is installed and has them.
+        // Chinese, Japanese and Korean characters use the run's East Asian font (`w:eastAsiaTheme`
+        // over `w:eastAsia`) when it, or the font table alternate it is drawn in (#2702), is
+        // installed and has them.
         // A missing East Asian font the user picked a font to show it in (Font Substitution) is
         // drawn and measured in that font, as if it were installed: (font, face, missing, chosen).
         // With `w:hint="eastAsia"`, characters of ambiguous script (curly quotes, dashes,
         // ellipses) take the East Asian font too.
         let ea_text = |c: char| takes_east_asian_font(c, rc.hint_ea);
-        let wanted_ea = rc.font_ea.as_deref().filter(|f| !f.eq_ignore_ascii_case(&rc.font) && text.chars().any(ea_text)).map(|f| {
-            match self.env.font_substitutes.chosen(f) {
+        let wanted_ea = super::chars::east_asian_font(self.env.doc, rc)
+            .filter(|f| !f.eq_ignore_ascii_case(&rc.font) && text.chars().any(ea_text))
+            .map(|f| match self.env.font_substitutes.chosen(f) {
                 Some(chosen) => {
                     let mut r = wordcraft_fonts::word::resolve(chosen, rc.bold, rc.italic);
                     r.substituted = false;
@@ -484,8 +486,7 @@ impl<'a> Builder<'a> {
                     let resolved = wordcraft_fonts::word::resolve(family, rc.bold, rc.italic);
                     (f, resolved, resolved.substituted || !family.eq_ignore_ascii_case(f), false)
                 }
-            }
-        });
+            });
         // A substitute chosen for the East Asian font by name (仿宋_GB2312 drawn in an installed
         // FangSong, not in whatever CJK face comes first) stands in for it too; a named family none
         // of whose substitutes is installed resolves to the generic fallback, which stands in for
