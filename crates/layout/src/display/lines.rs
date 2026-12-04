@@ -559,7 +559,7 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         // the PDF's text. Not for colour glyphs (no outlines), top-to-bottom text with upright
         // characters (their outlines would lie on their side), `#` deletion marks, or WordArt
         // in revision colours.
-        let upright = down && text.chars().any(upright_in_vertical);
+        let upright = down && (rc.vert || text.chars().any(upright_in_vertical));
         let art =
             (!upright && !glyphs.is_empty() && del_mark != Some(DeleteMark::Hash) && (rc.text_effects.is_none() || ins.is_none() && del.is_none()))
                 .then(|| crate::wordart::run_effects(rc, color))
@@ -574,7 +574,7 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             out.push(Draw::Art { path, fx: Box::new(fx), color, alpha, text_bg });
         }
         if !glyphs.is_empty() {
-            out.push(Draw::Glyphs {
+            let run = Draw::Glyphs {
                 face: st.face,
                 size: st.size,
                 glyphs,
@@ -590,7 +590,20 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                 missing_widths: st.missing_widths(),
                 list_label: false,
                 lang,
-            });
+            };
+            if down && rc.vert {
+                // 縦中横: the run stands upright across the line (see [`tate_chu_yoko`]).
+                let start = x + line.cl_left(run_start).unwrap_or(0.0);
+                // A bidirectional line's visible boxes stop at its last cluster: a run that ends
+                // the line ends at that cluster's trailing edge.
+                let end = x + match line.vis.last() {
+                    Some(last) if run_end == line.c1 => last.trailing(),
+                    _ => line.cl_left(run_end).unwrap_or(0.0),
+                };
+                out.extend(tate_chu_yoko(run, (start, end), base));
+            } else {
+                out.push(run);
+            }
         }
         if data_only {
             continue;
@@ -1822,6 +1835,71 @@ fn equation(items: &[MItem], x: f32, base: f32, alpha: f32, screen: bool, out: &
             }
         }
     }
+}
+
+/// Draws a horizontal-in-vertical run (`w:eastAsianLayout/@w:vert`, 縦中横) in top-to-bottom text:
+/// Word turns the run 90° left from the way vertical text lies, so its characters stand upright
+/// side by side across the line, reading left to right, inside the length the run takes along the
+/// line (a pair of half-width digits fits one character's height). Each cluster is drawn in its own
+/// frame turned -90° about the em square the page's +90° turn cancels, keeping its text and byte
+/// range, so the text reads (and extracts) once and in order. `run` is the run's
+/// [`Draw::Glyphs`]; `(start, end)` its extent along the line in the unturned frame; `base` its
+/// baseline.
+fn tate_chu_yoko(run: Draw, (start, end): (f32, f32), base: f32) -> Vec<Draw> {
+    let Draw::Glyphs { face, size, ref glyphs, ref text, ref ranges, x_scale, .. } = run else { return vec![run] };
+    // One slot per cluster: a cluster shaped to several glyphs (a letter and its combining mark)
+    // stands in one slot, its glyphs keeping their places in it, and its text is drawn once.
+    let mut slots: Vec<std::ops::Range<usize>> = Vec::with_capacity(glyphs.len());
+    for i in 0..glyphs.len() {
+        match slots.last_mut() {
+            Some(last) if ranges.get(i).is_some() && ranges.get(i) == ranges.get(last.start) => last.end = i + 1,
+            _ => slots.push(i..i + 1),
+        }
+    }
+    let n = slots.len();
+    let len = (end - start).max(0.0);
+    // The run's length shared across its clusters; a pair of half-width digits makes one character.
+    let step = if n > 0 && len > 0.0 { len / n as f32 } else { size };
+    // The em square's centre across the line, where upright East Asian characters put it.
+    let across = base - size * 0.38;
+    // The run's centre along the line: every cluster is drawn there, across the line.
+    let cx = start + len / 2.0;
+    let mut out = Vec::with_capacity(n);
+    for (k, slot) in slots.iter().enumerate() {
+        let Some(&first) = glyphs.get(slot.start) else { continue };
+        // The cluster's advance, which centres its ink in its em square: up to the next cluster's
+        // first glyph, else the cluster's own width from the face (a lone half-width digit is
+        // narrower than an em).
+        let advance = match glyphs.get(slot.end) {
+            Some(next) => (first.1 - next.1).abs(),
+            None => slot
+                .clone()
+                .filter_map(|i| {
+                    glyphs.get(i).map(|&(gid, gx, _)| gx + face.advance(gid) as f32 * size / face.upem.max(1.0) as f32 * x_scale - first.1)
+                })
+                .fold(0.0, f32::max)
+                .abs(),
+        };
+        // Reading runs left to right on the page, so the first cluster is the leftmost: a frame
+        // y further toward the line's start is further left once turned.
+        let cy = across + (n as f32 - 1.0) * 0.5 * step - k as f32 * step;
+        let (t, range) = match ranges.get(slot.start).and_then(|r| text.get(r.clone())) {
+            Some(t) => (t.to_string(), 0..t.len()),
+            None => (String::new(), 0..0),
+        };
+        let items: Vec<(u32, f32, f32)> = slot
+            .clone()
+            .filter_map(|i| glyphs.get(i).map(|&(gid, gx, gy)| (gid, cx - advance / 2.0 + (gx - first.1), cy + size * 0.38 + (gy - first.2))))
+            .collect();
+        let mut g = run.clone();
+        if let Draw::Glyphs { glyphs, text, ranges, .. } = &mut g {
+            *ranges = vec![range; items.len()];
+            *glyphs = items;
+            *text = t;
+        }
+        out.push(Draw::Rotated { cx, cy, spin: Spin::new(-90.0, false, false), items: vec![g] });
+    }
+    out
 }
 
 #[cfg(test)]

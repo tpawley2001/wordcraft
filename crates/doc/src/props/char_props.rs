@@ -589,8 +589,8 @@ pub struct CharProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang_ea: Option<Box<str>>,
     /// East Asian typography: two lines in one and horizontal in vertical (`w:eastAsianLayout`).
-    /// The layout applies two lines in one (`combine`, 割注); horizontal in vertical (`vert`) is
-    /// still kept for round trip only.
+    /// The layout applies two lines in one (`combine`, 割注) and, in top-to-bottom vertical text,
+    /// horizontal in vertical (`vert`, 縦中横); `vertCompress` is kept for round trip only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub east_asian_layout: Option<EastAsianLayout>,
     /// Hyperlink target: a URL, or `#bookmark` for an internal link.

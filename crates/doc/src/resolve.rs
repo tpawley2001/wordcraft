@@ -119,6 +119,11 @@ pub struct ResolvedChar {
     /// `combineBrackets` means no brackets (Word).
     #[serde(default)]
     pub combine: Option<CombineBrackets>,
+    /// Horizontal in vertical (`w:eastAsianLayout/@w:vert`, 縦中横): in top-to-bottom text the run
+    /// stands upright across the line. Two lines in one wins over it: Word ignores `vert` when
+    /// `combine` is also set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vert: bool,
 }
 
 impl ResolvedChar {
@@ -191,6 +196,7 @@ impl ResolvedChar {
                 .as_ref()
                 .filter(|l| l.combine == Some(true) && c.fit_text.is_none())
                 .map(|l| l.combine_brackets.unwrap_or(CombineBrackets::None)),
+            vert: c.east_asian_layout.as_ref().is_some_and(|l| l.vert == Some(true) && l.combine != Some(true)),
         }
     }
     /// The formatting complex-script text in this run is drawn with: the complex-script font,
