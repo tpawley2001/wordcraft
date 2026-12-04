@@ -14,6 +14,7 @@ mod autofit_span_min;
 mod autofit_width_reach;
 mod autospace;
 mod autospace_legacy_lists;
+mod balance_compat14_end;
 mod balance_dbcs_char_spacing;
 mod balance_pinned_floats;
 mod balance_sbcs_spaces;

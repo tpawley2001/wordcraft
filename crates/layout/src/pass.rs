@@ -1380,7 +1380,122 @@ fn balance_columns<'a>(ctx: &mut Ctx, pb: &mut PageBuilder<'a>, blocks: (usize, 
         pass(ctx, pb, full);
         pb.relaxed = false;
     }
+    if fits && ctx.doc.settings.compat_mode <= 14 {
+        legacy_balanced_end(pb, blocks, page, top);
+    }
     thrown
+}
+
+/// Where the text after balanced columns starts in documents in compatibility mode 14 or lower
+/// (Word 2010's layout), measured in Word (#6833): only part of the last paragraph's space after
+/// counts. With `N` lines of height `L` on the page, `S` the last paragraph's space after and `cu`
+/// the columns used (at most `N`), Word takes a column height `H = (N·L + S) / cu`, raised a line
+/// at a time until greedily filled columns of that height hold the lines. The next section starts
+/// at `H` when that is between the lowest line and the lowest column bottom with the space after.
+/// Which line goes in which column doesn't change. Only for a page of plain text lines packed from
+/// the section's top (no table, picture, float, border or spacing between them); anything else
+/// keeps the end as laid out. For lines of unequal height the step is the first line left over
+/// (only equal lines were measured).
+fn legacy_balanced_end(pb: &mut PageBuilder, (first, end): (usize, usize), page: usize, top: f32) {
+    const EPS: f32 = 0.05;
+    let Some(pg) = pb.pages.get(page) else { return };
+    let bottom = pb.text_bottom();
+    // Per column (by its left edge, in the order filled): the lines' (top, height).
+    let mut cols: Vec<(f32, Vec<(f32, f32)>)> = Vec::new();
+    let mut after = None;
+    for it in &pg.items {
+        let rect = match it {
+            Placed::Lines { story: StoryRef::Body, path, para, l0, l1, x, y, .. } => {
+                let Some(b) = path.0.first().map(|b| *b as usize) else { return };
+                if b < first || b >= end {
+                    continue;
+                }
+                let (Some(f), Some(lines), 0) = (para.lines.get(*l0), para.lines.get(*l0..*l1), path.depth()) else { return };
+                if cols.last().is_none_or(|c| (c.0 - *x).abs() > 0.5) {
+                    cols.push((*x, Vec::new()));
+                }
+                let Some((_, col)) = cols.last_mut() else { return };
+                for l in lines {
+                    if l.beside || l.height <= EPS {
+                        return;
+                    }
+                    col.push((y + l.top - f.top, l.height));
+                }
+                after = Some(para.rp.space_after);
+                continue;
+            }
+            Placed::Lines { .. } | Placed::Fill { .. } | Placed::Rule { .. } => continue,
+            Placed::Image { rect, .. }
+            | Placed::Shape { rect, .. }
+            | Placed::Graphic { rect, .. }
+            | Placed::Clip { rect, .. }
+            | Placed::Cell { rect, .. }
+            | Placed::Object { rect, .. } => rect,
+        };
+        if rect.y < bottom && rect.y + rect.h > top {
+            return;
+        }
+    }
+    let Some(sa) = after.filter(|a| *a > EPS) else { return };
+    // Every column packed from the top, line under line.
+    let mut lines_bottom = top;
+    for (_, col) in &cols {
+        let mut at = top;
+        for &(t, h) in col {
+            if (t - at).abs() > EPS {
+                return;
+            }
+            at = t + h;
+        }
+        lines_bottom = lines_bottom.max(at);
+    }
+    // The flow ends the last paragraph's full space after below its last line, nothing more.
+    let Some(&(t, h)) = cols.last().and_then(|(_, c)| c.last()) else { return };
+    if (pb.y - (t + h + sa)).abs() > EPS {
+        return;
+    }
+    let heights: Vec<f32> = cols.iter().flat_map(|(_, c)| c.iter().map(|&(_, h)| h)).collect();
+    let n = heights.len();
+    let cu = pb.cols.len().min(n).max(1);
+    let mut col_h = (heights.iter().sum::<f32>() + sa) / cu as f32;
+    let mut held = false;
+    for _ in 0..=n {
+        match first_left_over(&heights, cu, col_h + EPS) {
+            None => {
+                held = true;
+                break;
+            }
+            Some(step) => col_h += step,
+        }
+    }
+    if !held {
+        return;
+    }
+    let end_y = lines_bottom.max((top + col_h).min(bottom));
+    if end_y < pb.y - EPS && end_y >= pb.max_y - EPS {
+        let kept = end_y - (t + h);
+        pb.y = end_y;
+        if let Some(prev) = pb.prev.as_mut() {
+            prev.2 = kept;
+        }
+    }
+}
+
+/// Lines of `heights` filled in order into `cols` columns `h` high (whole lines, a line too tall
+/// for an empty column left over): the height of the first line that doesn't fit, if any.
+fn first_left_over(heights: &[f32], cols: usize, h: f32) -> Option<f32> {
+    let (mut col, mut used) = (0, 0.0);
+    for &lh in heights {
+        if used + lh > h {
+            col += 1;
+            used = 0.0;
+            if col >= cols || lh > h {
+                return Some(lh);
+            }
+        }
+        used += lh;
+    }
+    None
 }
 
 /// The floating objects Word holds while it balances the columns on `page`, in documents in a
