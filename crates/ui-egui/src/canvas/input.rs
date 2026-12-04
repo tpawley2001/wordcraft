@@ -2,6 +2,7 @@ use super::balloons::over_balloon;
 use super::folds::{fold_arrow_min_side, folds_headings};
 use super::links::{field_showing_code, follow_hint, follow_link, is_generated_bookmark_link, link_and_tip_under, link_hover_text, link_under};
 use super::navigation::page_at;
+use super::revision_tip::revision_under;
 use super::story::{double_click_leaves, enters_header_footer, part_kind, text_box_host};
 use super::{CanvasState, DocLayout, LabelDrag, ListLevel, PartKind, Pos, Pos2, Rect, StoryRef, Ui, WordApp, json, move_level};
 
@@ -838,25 +839,34 @@ fn show_hover_link(app: &WordApp, pointer: &PagePointer<'_>) {
     let PagePointer { ui, resp, layout, rects, scale, p, page, x, y, story, .. } = pointer;
     // Hover a link: show its target, unless the context menu is opening or open: a tooltip draws
     // above the menu and would cover its first items (#3368). A linked picture or shape under the
-    // pointer comes first: it lies over the text (#5267).
-    if resp.hovered()
-        && !app.canvas.dragging
-        && !app.canvas.context_menu_open
-        && !resp.secondary_clicked()
-        && !ui.input(|i| i.pointer.secondary_down())
-        && let Some((link, screen_tip, ctrl_click)) =
-            crate::objects::link_at(app, layout, rects, *scale, *p).map(|link| (link, None, true)).or_else(|| {
-                layout
-                    .hit_with(*page, *x, *y, *story, app.canvas.straight_box)
-                    .and_then(|pos| link_and_tip_under(app, layout, *page, *x, *y, &pos))
-                    .map(|(link, tip)| (link, tip, app.ui.ctrl_click_follows_links))
-            })
+    // pointer comes first: it lies over the text (#5267). Otherwise a tracked change under the
+    // pointer shows its kind, author and time (#7887); a link's tip comes first, as following the
+    // link is what a click there can do.
+    if !resp.hovered() || app.canvas.dragging || app.canvas.context_menu_open || resp.secondary_clicked() || ui.input(|i| i.pointer.secondary_down())
     {
-        // Linked pictures and shapes keep Ctrl/⌘+click: a plain click selects them.
-        let target = if is_generated_bookmark_link(&link) { tl!("Current Document").to_string() } else { link };
-        let tip = link_hover_text(&target, screen_tip.as_deref(), &follow_hint(ctrl_click));
-        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("link_tip"), egui::PopupAnchor::Pointer).show(|ui| {
-            ui.label(tip);
-        });
+        return;
     }
+    // The text is the story under the pointer, as a click there takes it: a note or text box over
+    // the body.
+    let story = pointer_story(app, layout, *page, *x, *y, *story);
+    let at = layout.hit_with(*page, *x, *y, story, app.canvas.straight_box);
+    let link = crate::objects::link_at(app, layout, rects, *scale, *p).map(|link| (link, None, true)).or_else(|| {
+        at.as_ref()
+            .and_then(|pos| link_and_tip_under(app, layout, *page, *x, *y, pos))
+            .map(|(link, tip)| (link, tip, app.ui.ctrl_click_follows_links))
+    });
+    let tip = match link {
+        Some((link, screen_tip, ctrl_click)) => {
+            // Linked pictures and shapes keep Ctrl/⌘+click: a plain click selects them.
+            let target = if is_generated_bookmark_link(&link) { tl!("Current Document").to_string() } else { link };
+            link_hover_text(&target, screen_tip.as_deref(), &follow_hint(ctrl_click))
+        }
+        None => match at.and_then(|pos| revision_under(app, layout, *page, *x, *y, &pos)) {
+            Some(tip) => tip,
+            None => return,
+        },
+    };
+    egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("link_tip"), egui::PopupAnchor::Pointer).show(|ui| {
+        ui.label(tip);
+    });
 }

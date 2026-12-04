@@ -5,6 +5,7 @@ use super::*;
 use crate::table_resize::tests::{H, cell, screen, steps, table_window};
 
 mod ink_cursors;
+mod markup;
 
 /// #6765: while a header or footer is being edited in a document with more than one
 /// section, the Header and Footer tags also name the page's section.

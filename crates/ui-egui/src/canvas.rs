@@ -29,6 +29,7 @@ mod margins;
 mod navigation;
 mod pages;
 mod reading;
+mod revision_tip;
 mod rulers;
 #[cfg(test)]
 mod show_options_tests;
