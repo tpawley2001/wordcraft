@@ -67,8 +67,8 @@ pub fn save(ext: &str, doc: &Document, opts: &crate::io::ExportOptions) -> Optio
         "pdf" => {
             // Output shows the fields Word fills in as it prints (see `output_fields`).
             let out = crate::cmd::references::output_fields_in(doc, opts.output.as_ref(), crate::strict::pdf_hides_deleted(opts));
-            let doc = out.as_ref().unwrap_or(doc);
-            Some(crate::strict::export_pdf(doc, opts))
+            let doc = pdf_document(out.as_ref().unwrap_or(doc));
+            Some(crate::strict::export_pdf(&doc, opts))
         }
         other => wordcraft_formats::export_with(other, doc, &wordcraft_formats::ExportOptions { comments: opts.markup && opts.comments }),
     }
@@ -117,6 +117,22 @@ pub fn render_png(doc: &Document, page: usize, scale: f32, opts: &crate::io::Exp
     }
     let img = wordcraft_render::render_page(doc, p, scale, &page_image_options(opts));
     Ok(img.to_png())
+}
+
+/// Supply an absent or unreadable PDF creation date without changing the document or advancing
+/// its revision. This covers direct exports and web downloads, which do not pass through
+/// `stamp_save`.
+///
+/// Unreadable, not only absent: the DOCX reader takes `core.created` as it finds it, so a file can
+/// arrive carrying something like `not-a-date`. The PDF writer cannot put that in a document and
+/// falls back to the clock, which is the one thing a pinned date is meant to stop -- so the
+/// question asked here is the writer's own (`reads_as_date`), not whether the string is empty.
+pub(crate) fn pdf_document(doc: &Document) -> std::borrow::Cow<'_, Document> {
+    let mut output = std::borrow::Cow::Borrowed(doc);
+    if !wordcraft_pdf::reads_as_date(&doc.core.created) {
+        output.to_mut().core.created = crate::cmd::saved_iso();
+    }
+    output
 }
 
 #[cfg(test)]
