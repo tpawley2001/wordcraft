@@ -416,5 +416,6 @@ pub(super) fn eq_field(
         dot: false,
         num: NumPart::None,
         warichu: false,
+        kern: 0.0,
     });
 }
