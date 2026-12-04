@@ -1285,6 +1285,16 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
         // clear of it ([`first_cell_left_inset`]).
         indent - side_inset(margins_def[1], legacy_start_border(t, style, &tborders))
     };
+    // The reading view fits the table into what the start offset leaves of the column, mirrored
+    // or not (#7988). It keeps at least half the fitted width, so the position clamp below pulls
+    // in an excessive indent instead of squeezing the table to a sliver (#8063).
+    let room = (avail - start_offset.max(0.0)).max(acc.min(avail) / 2.0).max(1.0);
+    if ctx.opts.view == crate::ViewMode::Read && acc > room && !matches!(t.props.align, Some(Align::Center | Align::Right)) {
+        let k = room / acc;
+        colx.iter_mut().for_each(|c| *c *= k);
+        acc = room;
+        total = room;
+    }
     // Spacing between cells widens the table by a gap before, between and after its columns and
     // by its side borders; the cells keep their widths.
     let spacing = cell_spacing(t, t.rows.first());
