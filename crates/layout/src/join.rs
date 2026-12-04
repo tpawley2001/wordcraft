@@ -171,8 +171,11 @@ fn join_blocks(
     let mut out: Option<Blocks> = None;
     let path = |i: usize| u32::try_from(i).ok().map(|i| Path(prefix.iter().copied().chain([i]).collect()));
     let para = |i: usize| blocks.get(i).and_then(|b| b.as_para());
-    // Why paragraph `i` joins the next one: a hidden mark only when neither is in a text frame.
-    let framed = |p: &Paragraph| doc.styles.resolve_para_in(&p.props, table).frame.is_some();
+    // Why paragraph `i` joins the next one: a hidden mark only when neither is laid out as a text
+    // frame. In a table cell only a frame placed from the text is one; a frame placed on the page
+    // or the margin keeps its text in the cell as an ordinary paragraph (#8450).
+    let in_cell = depth > 0;
+    let framed = |p: &Paragraph| doc.styles.resolve_para_in(&p.props, table).frame.is_some_and(|f| !in_cell || f.v_anchor == "text");
     let kind_at = |i: usize| {
         let p = para(i)?;
         let next = para(i + 1)?;
