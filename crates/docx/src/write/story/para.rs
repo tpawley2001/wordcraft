@@ -154,7 +154,7 @@ impl Writer<'_> {
             a.push(("w:original", c.original.clone()));
             a
         });
-        ppr_inner(w, pp, framed, num_change.as_ref());
+        ppr_inner(w, pp, &self.doc.numbering, framed, num_change.as_ref());
         if has_mark {
             self.write_mark_rpr(w, mark, &mark_revs);
         }
@@ -166,7 +166,7 @@ impl Writer<'_> {
             let a = self.change_attrs(ch.rev);
             open_change(w, "w:pPrChange", &a);
             w.open("w:pPr", &[]);
-            ppr_inner(w, &ch.old, false, None);
+            ppr_inner(w, &ch.old, &self.doc.numbering, false, None);
             w.close("w:pPr");
             w.close("w:pPrChange");
         }
