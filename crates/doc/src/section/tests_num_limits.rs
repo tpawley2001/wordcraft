@@ -1,16 +1,12 @@
-//! Word writes nothing for a list or page number past a format's limit: Chicago after 116,
-//! hexadecimal after 65,535.
+//! Word writes nothing for a hexadecimal list or page number past 65,535; Chicago has no such
+//! limit in Word.
 
 use super::NumFormat;
 
 #[test]
-fn chicago_stops_after_116() {
-    assert_eq!(NumFormat::Chicago.format(1), "*");
-    assert_eq!(NumFormat::Chicago.format(6), "\u{2020}\u{2020}");
-    assert!(!NumFormat::Chicago.format(116).is_empty());
-    for n in [117, 1000, u32::MAX] {
-        assert_eq!(NumFormat::Chicago.format(n), "", "chicago {n}");
-    }
+fn chicago_keeps_cycling_past_116() {
+    // Real Word (tests/num_formats_cjk_word.rs) shows Chicago going on past 116: no limit here.
+    assert_eq!(NumFormat::Chicago.format(117), "*".repeat(30));
 }
 
 #[test]
