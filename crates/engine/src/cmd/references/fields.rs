@@ -32,12 +32,44 @@ fn document_time_result(instr: &str, value: &str, lang: Option<&str>) -> Option<
     let date = chrono::DateTime::parse_from_rfc3339(value).ok()?;
     let unix = u64::try_from(date.timestamp()).ok()?;
     let unix = unix - unix % 60;
-    let offset = crate::cmd::local_offset_secs(unix);
+    Some(document_time_at(instr, unix, crate::cmd::local_offset_secs(unix), lang))
+}
+
+/// A core-properties creation date as seconds since the epoch, to the minute, and the UTC offset
+/// to show it at: an instant (`2019-05-05T12:00:00Z`, any offset or fraction, or without the
+/// seconds, `2019-05-05T12:00Z`, as W3CDTF allows) at the local offset, or a calendar date
+/// (`2019-05-05`) at its own midnight, whatever the time zone. `None` for another form or a date
+/// before 1970.
+fn created_at(stamp: &str) -> Option<(u64, i64)> {
+    let instant = chrono::DateTime::parse_from_rfc3339(stamp).ok().or_else(|| {
+        // `%:z` takes `+01:00` but not `Z`.
+        let utc = stamp.strip_suffix(['Z', 'z']).map(|t| format!("{t}+00:00"));
+        chrono::DateTime::parse_from_str(utc.as_deref().unwrap_or(stamp), "%Y-%m-%dT%H:%M%:z").ok()
+    });
+    if let Some(t) = instant {
+        let unix = u64::try_from(t.timestamp()).ok()?;
+        let unix = unix - unix % 60;
+        return Some((unix, crate::cmd::local_offset_secs(unix)));
+    }
+    let day = chrono::NaiveDate::parse_from_str(stamp, "%Y-%m-%d").ok()?;
+    Some((u64::try_from(day.and_hms_opt(0, 0, 0)?.and_utc().timestamp()).ok()?, 0))
+}
+
+/// The result of a CREATEDATE field for the document's creation date `created`
+/// (ECMA-376 §17.16.5.11); `None` (keep the cached result) when it can't be read.
+fn created_date_result(instr: &str, created: &str, lang: Option<&str>) -> Option<String> {
+    let (unix, offset) = created_at(created.trim())?;
+    Some(document_time_at(instr, unix, offset, lang))
+}
+
+/// The result of a CREATEDATE, SAVEDATE or PRINTDATE field for the instant `unix` shown at
+/// `offset` seconds east of UTC (see [`document_time_result`]).
+fn document_time_at(instr: &str, unix: u64, offset: i64, lang: Option<&str>) -> String {
     if let Some(picture) = date_picture(instr) {
-        return Some(text_result(instr, crate::cmd::insert::format_date_at(&picture, unix, offset)));
+        return text_result(instr, crate::cmd::insert::format_date_at(&picture, unix, offset));
     }
     let (y, m, d, hms, days) = crate::cmd::local_civil(unix, offset);
-    Some(text_result(instr, super::document_date_text(lang, y, m as usize, d, hms, days)))
+    text_result(instr, super::document_date_text(lang, y, m as usize, d, hms, days))
 }
 
 /// `instr`'s `\@` picture (or `default_picture`) applied to `unix` in local time.
@@ -58,7 +90,7 @@ fn document_info_result(
     lang: Option<&str>,
 ) -> Option<String> {
     match name {
-        "CREATEDATE" => document_time_result(instr, &core.created, lang),
+        "CREATEDATE" => created_date_result(instr, &core.created, lang),
         "NUMWORDS" => Some(count_text(instr, counts.words(doc))),
         "NUMCHARS" => Some(count_text(instr, counts.non_white_chars(doc))),
         "REVNUM" => Some(count_text(instr, core.revision as usize)),
@@ -1570,7 +1602,23 @@ fn update_fields_with(
                 }
                 // After Insert › Field only a count field with no result yet (the new one) is counted.
                 "DOCPROPERTY" if !explicit && shows_text_count(o) => {}
-                "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
+                // CREATEDATE shows when the document was created (ECMA-376 §17.16.5.11). A new
+                // document, never saved, has no creation date yet and saving stamps now. A file
+                // opened without one, or with one that can't be read, keeps any result it already
+                // has; inserted with none, it shows today's date (the date a save would stamp).
+                // The refresh after Insert › Field keeps a result the new field was given.
+                "CREATEDATE" => {
+                    let created = core.created.trim();
+                    let text = created_date_result(instr, created, lang.as_deref()).or_else(|| {
+                        (result.is_empty() || (explicit && created.is_empty() && s.path.is_none())).then(|| {
+                            let now = crate::cmd::now_unix();
+                            let now = now - now % 60;
+                            document_time_at(instr, now, crate::cmd::local_offset_secs(now), lang.as_deref())
+                        })
+                    });
+                    updates.extend(text.map(|text| (k, text)));
+                }
+                "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
                     let counts = if name == "DOCPROPERTY" { counts_before.as_mut().unwrap_or(&mut counts) } else { &mut counts };
                     updates.extend(document_info_result(&s.doc, &core, counts, &name, instr, lang.as_deref()).map(|text| (k, text)));
                 }
