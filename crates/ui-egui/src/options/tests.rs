@@ -303,6 +303,62 @@ fn options_panes_open_and_change_settings() {
     assert!(h.query_by_label("Measurement units:").is_some());
 }
 
+/// File › Options › Save, in a harness over `a`.
+fn save_options_harness(mut a: WordApp) -> egui_kittest::Harness<'static, WordApp> {
+    a.run("file.options", json!({"pane": "save"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    h
+}
+
+/// Ticks File › Options › Save › AutoSave on: one click, or off and on again when it shows on already.
+fn enable_autosave_in_options(h: &mut egui_kittest::Harness<'static, WordApp>) {
+    let label = crate::brand::named("AutoSave documents you have saved in WordCraft");
+    if h.state().autosave {
+        h.get_by_label(&label).click();
+        h.run_steps(4);
+    }
+    h.get_by_label(&label).click();
+    h.run_steps(4);
+    assert!(h.state().autosave, "the Options row is on");
+}
+
+#[test]
+fn autosave_option_enables_saved_files_without_authorizing_open_only_files() {
+    let dir = std::env::temp_dir().join(format!("wc-ui-autosave-option-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("saved.docx");
+    let path = path.to_string_lossy();
+    let mut a = app();
+    a.run("text.insert", json!({"text": "Saved for the AutoSave test."})).unwrap();
+    a.run("file.save", json!({"path": path})).unwrap();
+    a.run("file.autosave", json!({"value": false})).unwrap();
+    assert!(!a.autosaves());
+    let mut h = save_options_harness(a);
+    enable_autosave_in_options(&mut h);
+    assert!(h.state().autosaves(), "Options re-enables an explicitly saved file");
+
+    let mut opened = app();
+    opened.run("file.open", json!({"path": path})).unwrap();
+    let mut h = save_options_harness(opened);
+    enable_autosave_in_options(&mut h);
+    assert!(!h.state().autosaves(), "Options must not grant permission to write an opened file");
+    h.state_mut().run("file.autosave", json!({"value": true})).unwrap();
+    assert!(h.state().autosaves(), "the document's switch may explicitly grant permission");
+    h.state_mut().run("file.autosave", json!({"value": false})).unwrap();
+    h.run_steps(4);
+    enable_autosave_in_options(&mut h);
+    assert!(!h.state().autosaves(), "Options must not restore a withdrawn grant for an opened file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// File › Options › Save › Privacy (#1062): the checkboxes are the document's
 /// `file.privacyOptions` settings, and an undoable change like any other.
 #[test]

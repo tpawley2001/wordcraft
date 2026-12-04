@@ -15,8 +15,9 @@ use crate::{WordApp, panes};
 /// What the window keeps for an open document while another one is shown.
 #[derive(Default)]
 pub(crate) struct Parked {
-    /// [`WordApp`]'s `autosave_path`: the file AutoSave writes this document to.
+    /// [`WordApp`]'s `autosave_path`: the file this document was explicitly saved to.
     autosave_path: Option<std::path::PathBuf>,
+    autosave_choice: Option<bool>,
     /// [`WordApp`]'s `read_from`: the file on disk this document was read from or saved to.
     read_from: Option<std::path::PathBuf>,
     /// [`WordApp`]'s `last_saved`: the file the last save of this document wrote.
@@ -106,6 +107,7 @@ impl WordApp {
         }
         let leaving = Parked {
             autosave_path: self.autosave_path.take(),
+            autosave_choice: self.autosave_choice.take(),
             read_from: self.read_from.take(),
             last_saved: self.last_saved.take(),
             comment_drafts: std::mem::take(&mut self.comment_drafts),
@@ -117,6 +119,7 @@ impl WordApp {
         let seen = back.is_some();
         let back = back.unwrap_or_default();
         self.autosave_path = back.autosave_path;
+        self.autosave_choice = back.autosave_choice;
         self.read_from = back.read_from;
         self.last_saved = back.last_saved;
         self.comment_drafts = back.comment_drafts;
