@@ -173,7 +173,17 @@ pub(crate) fn shape_text_insets_in(o: &InlineObject, w: f32, h: f32) -> [f32; 4]
     match o {
         InlineObject::Shape { kind, extra, stroke_width, .. } => {
             let outline = if stroke_width.is_finite() { stroke_width.clamp(0.0, 100.0) / 2.0 } else { 0.0 };
-            wordcraft_doc::connector::text_insets(*kind, extra.corner, w, h).map(|v| v + outline)
+            // A custom shape's own text rectangle (#6819), as fractions of its frame.
+            let own = match extra.text_rect.and_then(wordcraft_doc::connector::TextRect::sanitized) {
+                Some(wordcraft_doc::connector::TextRect::Frac { l, t, r, b }) => [l * w, t * h, (1.0 - r) * w, (1.0 - b) * h],
+                _ => [0.0; 4],
+            };
+            let preset = wordcraft_doc::connector::text_insets(*kind, extra.corner, w, h);
+            let mut inset = preset;
+            for (v, o) in inset.iter_mut().zip(own) {
+                *v += o + outline;
+            }
+            inset
         }
         _ => [0.0; 4],
     }

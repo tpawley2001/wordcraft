@@ -248,6 +248,45 @@ pub struct ShapeExtra {
     /// [`crate::graphic::Embedded`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ole: Option<std::sync::Arc<crate::graphic::Embedded>>,
+    /// A custom shape's text rectangle (DrawingML `a:rect` in `a:custGeom`, ECMA-376 §20.1.9.22).
+    /// `None`: the text uses the whole frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_rect: Option<TextRect>,
+}
+
+/// Where a custom shape's text goes ([`ShapeExtra::text_rect`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextRect {
+    /// Custom geometry without a text rectangle: Word shows none of the shape's text (it is kept
+    /// and saved).
+    Hidden,
+    /// The text rectangle as fractions (0–1) of the shape's width (`l`, `r`) and height (`t`, `b`).
+    Frac { l: f32, t: f32, r: f32, b: f32 },
+}
+
+impl TextRect {
+    /// A text rectangle from its sides as fractions of the shape's width and height: clamped to
+    /// 0–1 with `l <= r` and `t <= b`. `None` (the whole frame) when a side isn't finite or the
+    /// rectangle is the whole frame.
+    pub fn from_fracs(l: f32, t: f32, r: f32, b: f32) -> Option<Self> {
+        if ![l, t, r, b].iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let (l, r, t, b) = (l.clamp(0.0, 1.0), r.clamp(0.0, 1.0), t.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
+        let (l, r) = (l.min(r), l.max(r));
+        let (t, b) = (t.min(b), t.max(b));
+        let whole = l.abs() < 1e-4 && t.abs() < 1e-4 && (1.0 - r).abs() < 1e-4 && (1.0 - b).abs() < 1e-4;
+        (!whole).then_some(TextRect::Frac { l, t, r, b })
+    }
+
+    /// The same rectangle, made valid ([`TextRect::from_fracs`]); `Hidden` stays.
+    pub fn sanitized(self) -> Option<Self> {
+        match self {
+            TextRect::Hidden => Some(TextRect::Hidden),
+            TextRect::Frac { l, t, r, b } => TextRect::from_fracs(l, t, r, b),
+        }
+    }
 }
 
 /// How a horizontal rule sits on its line (VML `o:hrpct`, `o:hralign`), as Word draws one:

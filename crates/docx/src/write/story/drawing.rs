@@ -216,7 +216,7 @@ impl Writer<'_> {
             ShapeKind::FlowchartMagneticDisk => "flowChartMagneticDisk",
         };
         match geom {
-            Some(f) => cust_geom(w, f, *sw, *sh),
+            Some(f) => cust_geom(w, f, *sw, *sh, extra.text_rect.and_then(wordcraft_doc::connector::TextRect::sanitized)),
             None => prst_geom(w, *kind, prst, extra),
         }
         let alpha = geom.map_or(1.0, |f| f.alpha);
@@ -517,14 +517,25 @@ pub(super) fn shape_name(kind: ShapeKind, freeform: Option<&wordcraft_doc::freef
 
 /// A freeform's geometry as DrawingML custom geometry (`a:custGeom`): each path in EMUs of its
 /// own coordinate space (the shape's size when it has none), from `a:moveTo` along `a:lnTo`.
-fn cust_geom(w: &mut W, f: &wordcraft_doc::freeform::Freeform, sw: f32, sh: f32) {
+fn cust_geom(w: &mut W, f: &wordcraft_doc::freeform::Freeform, sw: f32, sh: f32, text_rect: Option<wordcraft_doc::connector::TextRect>) {
+    use wordcraft_doc::connector::TextRect;
     let (pw, ph) = (if f.w > 0.0 { f.w } else { sw.max(0.0) }, if f.h > 0.0 { f.h } else { sh.max(0.0) });
     w.open("a:custGeom", &[]);
     w.empty("a:avLst", &[]);
     w.empty("a:gdLst", &[]);
     w.empty("a:ahLst", &[]);
     w.empty("a:cxnLst", &[]);
-    w.empty("a:rect", &[("l", "0"), ("t", "0"), ("r", "r"), ("b", "b")]);
+    // The text rectangle (ECMA-376 §20.1.9.22): none for a shape that shows no text, else in EMUs
+    // of the shape's extent.
+    match text_rect {
+        None => w.empty("a:rect", &[("l", "0"), ("t", "0"), ("r", "r"), ("b", "b")]),
+        Some(TextRect::Hidden) => {}
+        Some(TextRect::Frac { l, t, r, b }) => {
+            let (sw, sh) = (sw.max(0.0), sh.max(0.0));
+            let (l, t, r, b) = (emu(l * sw), emu(t * sh), emu(r * sw), emu(b * sh));
+            w.empty("a:rect", &[("l", &l), ("t", &t), ("r", &r), ("b", &b)]);
+        }
+    }
     w.open("a:pathLst", &[]);
     let pt = |w: &mut W, tag: &str, [x, y]: [f32; 2]| {
         w.open(tag, &[]);
