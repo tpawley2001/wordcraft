@@ -54,7 +54,7 @@ pub(super) fn styles_xml(wr: &mut Writer<'_>) -> Vec<u8> {
         if s.builtin_word_defaults || s.default_para_present || s.default_para != wordcraft_doc::props::ParaProps::default() {
             w.open("w:pPrDefault", &[]);
             w.open("w:pPr", &[]);
-            props::ppr_inner(&mut w, &defaults_para, false, None);
+            props::ppr_inner(&mut w, &defaults_para, &doc.numbering, false, None);
             w.close("w:pPr");
             w.close("w:pPrDefault");
         }
@@ -216,7 +216,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind], 
             w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
             if f.align.is_some() {
                 w.open("w:pPr", &[]);
-                props::ppr_inner(w, &ppr, false, None);
+                props::ppr_inner(w, &ppr, &Default::default(), false, None);
                 w.close("w:pPr");
             }
             if has_rpr {
@@ -295,12 +295,12 @@ fn style_property_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style) {
     let level_only = st.list_level_only.filter(|_| st.para.numbering.is_none());
     if (!st.para.is_empty() || para_change.is_some() || level_only.is_some()) && st.kind != StyleKind::Character {
         w.open("w:pPr", &[]);
-        props::ppr_inner_level(w, &st.para, false, None, level_only);
+        props::ppr_inner_level(w, &st.para, &wr.doc.numbering, false, None, level_only);
         if let Some(ch) = para_change {
             let a = wr.change_attrs(ch.rev);
             open_change(w, "w:pPrChange", &a);
             w.open("w:pPr", &[]);
-            props::ppr_inner(w, &ch.old, false, None);
+            props::ppr_inner(w, &ch.old, &wr.doc.numbering, false, None);
             w.close("w:pPr");
             w.close("w:pPrChange");
         }

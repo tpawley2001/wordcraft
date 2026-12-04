@@ -7,6 +7,7 @@ use wordcraft_doc::props::{
 
 use crate::units::{n, twips};
 use crate::xml::W;
+use wordcraft_doc::numbering::Numbering;
 
 fn toggle(w: &mut W, name: &str, v: Option<bool>) {
     match v {
@@ -378,13 +379,14 @@ pub fn tc_borders(w: &mut W, b: Option<&Borders>, d: &CellDiagonals) {
 /// `w:pPr` content except the paragraph mark `w:rPr` and `w:sectPr`, which the caller appends.
 /// `w:pPr` content (without the wrapper); `num_change` are the attributes of a tracked list
 /// numbering change (`w:numberingChange`, written in `w:numPr`).
-pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&ChangeAttrs>) {
-    ppr_inner_level(w, p, framed, num_change, None);
+/// `lists` is the document's numbering: a list id it doesn't define is written as `w:numId` 0.
+pub fn ppr_inner(w: &mut W, p: &ParaProps, lists: &Numbering, framed: bool, num_change: Option<&ChangeAttrs>) {
+    ppr_inner_level(w, p, lists, framed, num_change, None);
 }
 
 /// [`ppr_inner`] for a style that may keep a list level with no list (`Style::list_level_only`):
 /// with no list of its own, that level is written as a `w:numPr` holding only `w:ilvl`.
-pub fn ppr_inner_level(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&ChangeAttrs>, level_only: Option<u8>) {
+pub fn ppr_inner_level(w: &mut W, p: &ParaProps, lists: &Numbering, framed: bool, num_change: Option<&ChangeAttrs>, level_only: Option<u8>) {
     let level_only = level_only.filter(|_| p.numbering.is_none());
     if let Some(s) = &p.style {
         w.val("w:pStyle", s);
@@ -398,7 +400,10 @@ pub fn ppr_inner_level(w: &mut W, p: &ParaProps, framed: bool, num_change: Optio
         w.open("w:numPr", &[]);
         if let Some(nr) = p.numbering {
             w.val("w:ilvl", &n(nr.level.min(8) as i64));
-            w.val("w:numId", &n(nr.num as i64));
+            // A list the document doesn't define shows no number, but a reader that follows Word
+            // gives an undefined `w:numId` its default list; 0 means no list (ECMA-376 §17.9.18).
+            let num = if nr.num != 0 && lists.abstract_of(nr.num).is_none() { 0 } else { nr.num };
+            w.val("w:numId", &n(num as i64));
         } else if let Some(level) = level_only {
             w.val("w:ilvl", &n(level.min(8) as i64));
         }
