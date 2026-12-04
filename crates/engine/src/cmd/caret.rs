@@ -229,10 +229,15 @@ fn lr(s: &mut Session, v: &Value, is_left: bool) -> CmdResult {
 /// left, as in Word (#4138). Leaving it puts the caret on the far side, so the same arrow then
 /// moves on instead of going back in. A caret.left/right that itself left an equation (sent
 /// while editing one) moves on too.
+/// Text the view hides is crossed first: the equation shown next to the caret opens, and one
+/// the view hides does not.
 fn into_equation(s: &mut Session, is_left: bool) -> Option<CmdResult> {
     let f = s.sel.focus.clone();
-    let off = if is_left { f.off.checked_sub(OBJ.len_utf8())? } else { f.off };
-    if !matches!(s.doc.para_at(&f)?.object_at(off), Some(InlineObject::Equation { .. })) {
+    let mut ranges = hidden_ranges(s, &f);
+    ranges.sort_unstable_by_key(|r| r.start);
+    let edge = hidden_edge(&ranges, f.off, is_left);
+    let off = if is_left { edge.checked_sub(OBJ.len_utf8())? } else { edge };
+    if !matches!(s.doc.para_at(&f)?.object_at(off), Some(InlineObject::Equation { .. })) || ranges.iter().any(|r| r.contains(&off)) {
         return None;
     }
     s.sel = Selection::caret(Pos { off, ..f });
@@ -254,20 +259,18 @@ fn visual_lr(s: &mut Session, v: &Value, is_left: bool) -> CmdResult {
         Some(wordcraft_layout::VisualStep::Moved(p)) => p,
         Some(wordcraft_layout::VisualStep::Edge { start, stop, last_line, rtl }) => {
             let at = |off| Pos { off, ..from.clone() };
+            // From the line's edge the step crosses the text the view hides too (#8268).
             if is_left != rtl {
-                match s.doc.para_at(&from) {
-                    Some(para) if start > 0 => at(para.prev_boundary(start)),
-                    _ => left(s, &at(0)),
-                }
+                past_hidden(s, &at(start), left)
             } else if !last_line {
                 at(stop)
             } else {
                 let len = s.doc.para_at(&from).map_or(stop, |p| p.len());
-                right(s, &at(len))
+                past_hidden(s, &at(len), right)
             }
         }
-        None if is_left => left(s, &from),
-        None => right(s, &from),
+        None if is_left => past_hidden(s, &from, left),
+        None => past_hidden(s, &from, right),
     };
     let to = shown_pos(s, &from, to, false);
     apply(s, to, ext);
@@ -341,6 +344,25 @@ fn past_hidden(s: &mut Session, from: &Pos, step: fn(&mut Session, &Pos) -> Pos)
         to = step(s, &at);
     }
     to
+}
+
+/// The far edge of the hidden text right after (or, `is_left`, right before) `off`, across
+/// adjacent hidden ranges (sorted by start): where a caret at `off` shows. `off` when none.
+fn hidden_edge(ranges: &[std::ops::Range<usize>], mut off: usize, is_left: bool) -> usize {
+    if is_left {
+        for r in ranges.iter().rev() {
+            if r.start < off && off <= r.end {
+                off = r.start;
+            }
+        }
+    } else {
+        for r in ranges {
+            if r.contains(&off) {
+                off = r.end;
+            }
+        }
+    }
+    off
 }
 
 /// Does any byte of `lo..hi` lie outside the sorted hidden `ranges`?
@@ -525,7 +547,13 @@ fn page(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
         StoryRef::Part(id) => Some(id),
         StoryRef::Body => None,
     };
-    let (to, up) = l.hit_with_affinity(np, c.x, c.top + 1.0, from.story, upright).unwrap_or((from, false));
+    // On the first page Page Up goes to the story's start, on the last Page Down to its end, as
+    // in Word (#8200).
+    let (to, up) = if np == c.page {
+        (if dir < 0 { s.doc.start_of(from.story) } else { s.doc.end_of(from.story) }, false)
+    } else {
+        l.hit_with_affinity(np, c.x, c.top + 1.0, from.story, upright).unwrap_or((from, false))
+    };
     s.page_hint = np;
     s.caret_upstream = up;
     apply(s, to, ext);

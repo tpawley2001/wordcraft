@@ -224,6 +224,9 @@ const NOT_ONE_LINE: [char; 7] = {
 /// it lies in one paragraph and holds no break, picture or field. Otherwise Word shows
 /// `<<Selection in Document>>` there and links the selection as it is.
 pub fn selection_fits_one_line(s: &Session) -> bool {
+    if column_selection(s) {
+        return false;
+    }
     let (a, b) = s.sel.ordered();
     if a.story != b.story || a.path != b.path {
         return false;
@@ -231,12 +234,18 @@ pub fn selection_fits_one_line(s: &Session) -> bool {
     s.doc.para(a.story, &a.path).and_then(|p| p.text.get(a.off..b.off)).is_none_or(|t| !t.contains(NOT_ONE_LINE))
 }
 
+/// A column (block) selection can have both ends in one paragraph but holds a piece of each line
+/// it covers: it isn't one line of text (#8581).
+fn column_selection(s: &Session) -> bool {
+    s.column_segments().is_some_and(|segs| !segs.is_empty())
+}
+
 /// The `text` to retype a selection with before linking it: only when it differs from the selected
 /// text and both fit in one line of one paragraph without pictures or fields, outside any field's
 /// result. Otherwise (as Word shows `<<Selection in Document>>`) the selection keeps its text.
 fn retyped_text(s: &Session, v: &Value) -> Option<String> {
     let text = p::str(v, "text").filter(|t| !t.is_empty() && t.len() <= 4096)?;
-    if text.contains(NOT_ONE_LINE) {
+    if text.contains(NOT_ONE_LINE) || column_selection(s) {
         return None;
     }
     let (a, b) = s.sel.ordered();

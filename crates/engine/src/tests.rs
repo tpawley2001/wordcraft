@@ -1388,6 +1388,72 @@ fn bold_toggles_selection_and_caret_word() {
     assert_eq!(p.props_of_char(9).italic, None);
 }
 
+/// A partly formatted selection toggles by its first character, as Word does (#6516).
+#[test]
+fn toggles_on_mixed_selection_follow_first_character() {
+    // `Abc abc` with `fmt` set by `cmd`, then `cmd` with `v` on the selection `from` → `to`.
+    let toggled = |cmd: &str, fmt: (usize, usize), from: usize, to: usize, v: serde_json::Value| -> String {
+        let mut s = s();
+        run(&mut s, "text.insert", json!({"text": "Abc abc"}));
+        let sel = |s: &mut Session, a: usize, b: usize| {
+            run(s, "select.range", json!({"anchor": {"block": 0, "off": a}, "focus": {"block": 0, "off": b}}));
+        };
+        sel(&mut s, fmt.0, fmt.1);
+        run(&mut s, cmd, json!({"value": true}));
+        sel(&mut s, from, to);
+        run(&mut s, cmd, v);
+        let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+        (0..7)
+            .map(|i| {
+                let c = p.props_of_char(i);
+                match cmd {
+                    "format.italic" => c.italic == Some(true),
+                    "format.underline" => c.underline.is_some_and(|u| u != wordcraft_doc::props::Underline::None),
+                    _ => c.bold == Some(true),
+                }
+            })
+            .map(|on| if on { 'F' } else { '.' })
+            .collect()
+    };
+    let t = || json!({});
+    for cmd in ["format.bold", "format.italic", "format.underline"] {
+        // `FFF....`: a selection starting on formatted text removes the format from all of it.
+        assert_eq!(toggled(cmd, (0, 3), 2, 5, t()), "FF.....", "{cmd}");
+        assert_eq!(toggled(cmd, (0, 3), 0, 7, t()), ".......", "{cmd}");
+        assert_eq!(toggled(cmd, (0, 3), 1, 7, t()), "F......", "{cmd}");
+        // Made right to left: still the first character in document order.
+        assert_eq!(toggled(cmd, (0, 3), 5, 2, t()), "FF.....", "{cmd}");
+        assert_eq!(toggled(cmd, (0, 3), 7, 0, t()), ".......", "{cmd}");
+        // `....FFF`: a selection starting on plain text applies it to all of it.
+        assert_eq!(toggled(cmd, (4, 7), 0, 7, t()), "FFFFFFF", "{cmd}");
+        // An explicit value still sets.
+        assert_eq!(toggled(cmd, (0, 3), 0, 7, json!({"value": true})), "FFFFFFF", "{cmd}");
+        assert_eq!(toggled(cmd, (4, 7), 0, 7, json!({"value": false})), ".......", "{cmd}");
+    }
+}
+
+/// A selection that starts in an empty paragraph: Word decides from the first text character, not
+/// from the empty paragraph's mark (observed in Word for Windows, #6516 review).
+#[test]
+fn toggle_on_a_selection_from_an_empty_paragraph_follows_the_first_text() {
+    let toggled = |mark_bold: bool, text_bold: bool| -> Option<bool> {
+        let mut s = s();
+        run(&mut s, "text.newParagraph", json!({}));
+        run(&mut s, "text.insert", json!({"text": "abc"}));
+        let first = Pos::body(0, 0);
+        s.doc.para_mut(first.story, &first.path).unwrap().mark.bold = Some(mark_bold);
+        run(&mut s, "select.range", json!({"anchor": {"block": 1, "off": 0}, "focus": {"block": 1, "off": 3}}));
+        run(&mut s, "format.bold", json!({"value": text_bold}));
+        run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 1, "off": 3}}));
+        run(&mut s, "format.bold", json!({}));
+        s.doc.para_at(&Pos::body(1, 0)).unwrap().props_of_char(0).bold
+    };
+    // A bold empty paragraph before plain text: Bold goes on.
+    assert_eq!(toggled(true, false), Some(true));
+    // A plain empty paragraph before bold text: Bold comes off.
+    assert_eq!(toggled(false, true), Some(false));
+}
+
 #[test]
 fn border_toggles_and_saves() {
     use wordcraft_doc::props::Border;
@@ -5656,6 +5722,33 @@ fn line_and_page_break_toggles_take_an_explicit_value() {
         assert!(s.run(id, &json!({"value": "yes"})).is_err(), "{id} refuses a value that isn't a bool");
         assert_eq!(at(&s, 1), Some(false), "{id} leaves the paragraph alone when it refuses");
     }
+}
+
+#[test]
+fn horizontal_caret_skips_hidden_tracked_deletions() {
+    let mut s = s();
+    let text = "Aé🧪Z";
+    let before = Pos::body(0, "A".len());
+    let after = Pos::body(0, "Aé🧪".len());
+    run(&mut s, "document.setText", json!({"text": text}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "select.text", json!({"text": "é🧪"}));
+    run(&mut s, "text.delete", json!({}));
+
+    s.sel = crate::Selection::caret(before.clone());
+    run(&mut s, "caret.right", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, "Aé".len()), "visible markup still has ordinary caret stops");
+
+    run(&mut s, "review.markup", json!({"value": "noMarkup"}));
+    s.sel = crate::Selection::caret(before.clone());
+    run(&mut s, "caret.right", json!({"extend": true}));
+    assert_eq!(s.sel.anchor, before);
+    assert_eq!(s.sel.focus, Pos::body(0, text.len()), "Right crosses the next visible character in one step");
+
+    s.sel = crate::Selection::caret(after);
+    run(&mut s, "caret.left", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, 0), "Left crosses the previous visible character in one step");
+    assert!(s.sel.is_collapsed());
 }
 
 #[test]
@@ -16982,6 +17075,32 @@ fn page_down_and_up_never_stay_on_a_line_in_the_continuous_views() {
             at = s.sel.focus.clone();
         }
     }
+}
+
+#[test]
+fn page_down_and_up_reach_the_ends_on_first_and_last_page() {
+    let mut s = s();
+    for i in 0..80 {
+        if i > 0 {
+            run(&mut s, "text.newParagraph", json!({}));
+        }
+        run(&mut s, "text.insert", json!({"text": format!("Paragraph {i}")}));
+    }
+    let pages = s.layout().pages.len();
+    assert!(pages >= 2, "expected a multi-page document, got {pages}");
+    run(&mut s, "caret.docStart", json!({}));
+    let start = s.sel.focus.clone();
+    // Advance page by page until the last page, then one more PageDown must reach the end.
+    for _ in 0..pages {
+        run(&mut s, "caret.pageDown", json!({}));
+    }
+    let end = s.doc.end_of(wordcraft_doc::StoryRef::Body);
+    assert_eq!(s.sel.focus, end, "PageDown on the last page reaches the end of the document");
+    // Step back page by page until page 0, then one more PageUp must reach the start.
+    for _ in 0..pages {
+        run(&mut s, "caret.pageUp", json!({}));
+    }
+    assert_eq!(s.sel.focus, start, "PageUp on the first page reaches the start of the document");
 }
 
 #[test]
