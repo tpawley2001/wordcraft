@@ -69,7 +69,15 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
                 job.append(&hit, 0.0, egui::TextFormat { font_id: semibold(12.0), background: mark, color: ui.visuals().text_color(), ..Default::default() });
                 job.append(&post, 0.0, fmt(ui.visuals().text_color()));
                 job.wrap.max_width = ui.available_width();
-                if ui.add(egui::Button::new(job).frame(false)).clicked() {
+                let mut r = ui.add(egui::Button::new(job).frame(false));
+                // The page is looked up only for the result under the pointer, not for every listed
+                // match each frame.
+                if r.hovered()
+                    && let Some(page) = result_page(app, a)
+                {
+                    r = r.on_hover_text(crate::i18n::fmt(tl!("Page {page}"), &[("page", &page.to_string())]));
+                }
+                if r.clicked() {
                     let _ = app.run("select.range", json!({"anchor": a, "focus": b}));
                     crate::mini_toolbar::put_away(app);
                 }
@@ -142,6 +150,17 @@ pub(crate) fn snippet_text(p: &wordcraft_doc::Paragraph, (a, b): (usize, usize),
     }
     push(&mut out, p.text.get(at..b).unwrap_or(""));
     out
+}
+
+/// The page a search match is on, counted from the first page as the status bar and Go To count
+/// (#3938). A header or footer repeats on every page, so a match in one has no single page.
+fn result_page(app: &mut WordApp, at: &Pos) -> Option<usize> {
+    if let StoryRef::Part(id) = at.story
+        && app.session.doc.parts.get(&id).is_none_or(|p| matches!(p.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer))
+    {
+        return None;
+    }
+    app.session.layout().page_of(at).map(|i| i + 1)
 }
 
 /// Thumbnails kept for pages this many either side of those in the Pages tab's view.
