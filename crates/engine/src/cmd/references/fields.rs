@@ -761,8 +761,10 @@ pub struct OutputContext {
 /// formulas keep their stored results (measured with Word for Windows, printing and exporting
 /// fields whose stored results were wrong). Unlocked body IF fields, except the body's last
 /// field, refresh when the body contains SEQ, REF, DATE, PRINTDATE, SAVEDATE, PAGE, NUMPAGES,
-/// SECTION or SECTIONPAGES. Nested conditions use stored results; page-dependent conditions
-/// and chosen branches containing nested fields keep their result. In headers and footers,
+/// SECTION or SECTIONPAGES. Nested conditions use stored results, but an unlocked body IF
+/// whose condition holds a nested PAGE, NUMPAGES or SECTIONPAGES compares that field's value on
+/// its page, last field or not ([`page_if_fields`]); chosen branches containing nested fields
+/// keep their result. In headers and footers,
 /// the summary properties
 /// (TITLE, AUTHOR ...), LASTSAVEDBY, DATE, TIME, a QUOTE of one quoted text, NUMWORDS, NUMCHARS,
 /// REVNUM, CREATEDATE, DOCPROPERTY and INFO of these properties show their current
@@ -827,6 +829,71 @@ pub(crate) fn output_fields_with(
     let conditions = changed(doc, output_if_results(doc, out.as_ref().unwrap_or(doc)));
     if !conditions.is_empty() {
         apply_results(out.get_or_insert_with(|| doc.clone()), conditions).ok()?;
+    }
+    let paged = changed(out.as_ref().unwrap_or(doc), page_if_results(out.as_ref().unwrap_or(doc)));
+    if !paged.is_empty() {
+        apply_results(out.get_or_insert_with(|| doc.clone()), paged).ok()?;
+    }
+    out
+}
+
+/// `doc` with each unlocked body IF field whose condition holds a nested PAGE, NUMPAGES or
+/// SECTIONPAGES field showing the branch that field's value on the IF's page chooses, as Word
+/// shows, prints and saves it as plain text without an update, the way a PAGE field always shows
+/// its page (measured with Microsoft 365 Word). The other fields nested in the condition compare
+/// as in [`output_fields`]. `None` when no such field changes.
+pub fn page_if_fields(doc: &wordcraft_doc::Document) -> Option<wordcraft_doc::Document> {
+    let results = changed(doc, page_if_results(doc));
+    if results.is_empty() {
+        return None;
+    }
+    let mut out = doc.clone();
+    apply_results(&mut out, results).ok()?;
+    Some(out)
+}
+
+/// Whether a nested field's text depends on the page it is on.
+fn page_nested(instr: &str) -> bool {
+    matches!(wordcraft_layout::fields::field_name(instr).as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES")
+}
+
+/// The results of [`page_if_fields`]; the pages come from one layout of `doc`, made only when the
+/// body has such a field.
+fn page_if_results(doc: &wordcraft_doc::Document) -> Vec<FieldResult> {
+    let mut found = Vec::new();
+    for path in doc.para_paths(StoryRef::Body) {
+        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
+        for ((off, o), k) in p.objects_with_offsets().zip(0usize..) {
+            if let InlineObject::Field { instr, locked: false, code_paras: Some(cp), .. } = o
+                && wordcraft_layout::fields::field_name(instr) == "IF"
+                && cp.nested.iter().any(|n| page_nested(&n.instr))
+            {
+                found.push((path.clone(), k, off));
+            }
+        }
+    }
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let pages = crate::cmd::PageNumbers::of(doc);
+    let mut out = Vec::new();
+    for (path, k, off) in found {
+        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
+        let Some(InlineObject::Field { instr, code_paras: Some(cp), .. }) = p.objects.get(k) else { continue };
+        let Some(ctx) = pages.field_ctx(&Pos { story: StoryRef::Body, path: path.clone(), off }) else { continue };
+        let mut on_page = false;
+        let fresh = super::conditional::fresh_condition(instr, cp, false, &mut |nested| {
+            if page_nested(&nested.instr) {
+                on_page = true;
+                return Some(wordcraft_layout::fields::field_text(&nested.instr, "", &ctx).0);
+            }
+            output_nested_text(doc, doc, p, k, nested)
+        });
+        if let Some((fresh, code)) = fresh.filter(|_| on_page)
+            && let Some(result) = super::conditional::result(&fresh, Some(&code))
+        {
+            out.push((StoryRef::Body, path, k, result));
+        }
     }
     out
 }
@@ -914,18 +981,29 @@ fn fresh_if_condition(
     instr: &str,
     code: Option<&wordcraft_doc::para::CodeParas>,
 ) -> Option<(String, wordcraft_doc::para::CodeParas)> {
-    super::conditional::fresh_condition(instr, code?, true, &mut |nested| {
-        let name = wordcraft_layout::fields::field_name(&nested.instr);
-        match name.as_str() {
-            "REF" => super::nested_ref_formula::ref_text(current, &nested.instr),
-            "DATE" | "TIME" => {
-                let lang = field_lang(doc, p, k);
-                let pic = date_picture(&nested.instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));
-                Some(date_field_result(&nested.instr, &pic, lang.as_deref()))
-            }
-            _ => None,
+    super::conditional::fresh_condition(instr, code?, true, &mut |nested| output_nested_text(doc, current, p, k, nested))
+}
+
+/// What output compares for a field nested in the condition of the IF at object `k` of `p`: a
+/// REF's bookmark text in `current`, a DATE's or TIME's value now; `None` (the stored text) for
+/// any other nested field.
+fn output_nested_text(
+    doc: &wordcraft_doc::Document,
+    current: &wordcraft_doc::Document,
+    p: &Paragraph,
+    k: usize,
+    nested: &wordcraft_doc::para::NestedCode,
+) -> Option<String> {
+    let name = wordcraft_layout::fields::field_name(&nested.instr);
+    match name.as_str() {
+        "REF" => super::nested_ref_formula::ref_text(current, &nested.instr),
+        "DATE" | "TIME" => {
+            let lang = field_lang(doc, p, k);
+            let pic = date_picture(&nested.instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));
+            Some(date_field_result(&nested.instr, &pic, lang.as_deref()))
         }
-    })
+        _ => None,
+    }
 }
 
 /// The fresh results output shows for the unlocked fields in every header and footer (each
@@ -1518,6 +1596,8 @@ fn update_fields_with(
             continue;
         }
         let mut updates: Vec<(usize, String)> = Vec::new();
+        // The IF and COMPARE codes whose nested fields in the condition got fresh results.
+        let mut codes: Vec<(usize, (String, wordcraft_doc::para::CodeParas))> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
             let InlineObject::Field { instr, result, locked: false, dirty, .. } = o else { continue };
@@ -1558,7 +1638,23 @@ fn update_fields_with(
                                 _ => None,
                             }
                         };
-                        updates.extend(condition_result(&name, instr, code_paras.as_deref(), &mut fresh).map(|text| (k, text)));
+                        // Each nested field worked out once: for the result, and for the code,
+                        // which keeps the nested results the update gives (output compares them).
+                        let mut seen: Vec<(usize, Option<String>)> = Vec::new();
+                        let mut once = |nested: &wordcraft_doc::para::NestedCode| -> Option<String> {
+                            if let Some((_, v)) = seen.iter().find(|(at, _)| *at == nested.at) {
+                                return v.clone();
+                            }
+                            let v = fresh(nested);
+                            seen.push((nested.at, v.clone()));
+                            v
+                        };
+                        updates.extend(condition_result(&name, instr, code_paras.as_deref(), &mut once).map(|text| (k, text)));
+                        if let Some(cp) = code_paras.as_deref()
+                            && let Some(new_code) = super::conditional::fresh_condition(instr, cp, true, &mut once)
+                        {
+                            codes.push((k, new_code));
+                        }
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result_in(instr, text, lang.as_deref())))),
@@ -1683,6 +1779,7 @@ fn update_fields_with(
         if core != s.doc.core {
             s.doc.core.clone_from(&core);
         }
+        write_codes(s, (story, &path), codes)?;
         write_results(s, (story, &path), updates, &mut counts)?;
     }
     if dirty_only {
@@ -1710,6 +1807,33 @@ fn number_sequences(s: &mut Session, in_body: bool) -> Result<(), CmdError> {
         // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
         update_seq_of(s, Some(caret_story))?;
     }
+    Ok(())
+}
+
+/// Write the codes of an IF or COMPARE field whose nested fields in the condition were updated:
+/// Word stores each nested field's new result in the code, which later output compares.
+fn write_codes(
+    s: &mut Session,
+    (story, path): (StoryRef, &Path),
+    codes: Vec<(usize, (String, wordcraft_doc::para::CodeParas))>,
+) -> Result<(), CmdError> {
+    if codes.is_empty() {
+        return Ok(());
+    }
+    let para = s.doc.para_mut(story, path)?;
+    for (k, (new_instr, new_code)) in codes {
+        if let Some(InlineObject::Field { instr, code_paras: Some(cp), .. }) = para.objects.get_mut(k) {
+            let mut new_code = new_code;
+            // Paragraph marks in a code whose length changed no longer fall where they were:
+            // the code is saved in one paragraph then, as an edited code is.
+            if new_instr.len() != instr.len() {
+                new_code.marks.clear();
+            }
+            *instr = new_instr;
+            **cp = new_code;
+        }
+    }
+    para.touch();
     Ok(())
 }
 

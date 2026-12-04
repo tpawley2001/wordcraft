@@ -797,6 +797,13 @@ impl PageNumbers {
         PageNumbers { layout: s.layout(), formats }
     }
 
+    /// [`Self::new`] for a document without a session (output), from a layout made for it.
+    pub(crate) fn of(doc: &wordcraft_doc::Document) -> Self {
+        let formats = doc.sections().into_iter().map(|(_, sec)| sec.page_num_format).collect();
+        let layout = wordcraft_layout::layout(doc, &mut wordcraft_layout::LayoutCache::new(), &wordcraft_layout::LayoutOptions::default());
+        PageNumbers { layout: std::sync::Arc::new(layout), formats }
+    }
+
     /// The page holding `pos`: its index in the layout, its number, its section's number format
     /// and its chapter text. `None` when no page holds it.
     pub(crate) fn page(&self, pos: &Pos) -> Option<(usize, u32, wordcraft_doc::section::NumFormat, &str)> {

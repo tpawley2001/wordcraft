@@ -570,6 +570,9 @@ pub fn save_bytes_opts(name: &str, doc: &Document, opts: &ExportOptions) -> Resu
     match ext.as_str() {
         // List paragraphs get their label and a tab, as in Word's plain-text save.
         "txt" | "text" => {
+            // An IF over the page number shows the branch its page chooses (as Word saves it).
+            let paged = crate::cmd::references::page_if_fields(doc);
+            let doc = paged.as_ref().unwrap_or(doc);
             let bytes = wordcraft_formats::txt::export(doc);
             let bytes = if opts.markup && opts.comments { wordcraft_formats::comments::append("txt", doc, bytes) } else { bytes };
             Ok(match &opts.txt {

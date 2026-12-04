@@ -22,8 +22,9 @@ USAGE:
                                               png, xml); --update-fields refreshes unlocked fields before saving,
                                               in the body, headers, footers, footnotes and endnotes
                                               (if protection blocks updates, they are skipped with a warning);
-                                              fields marked for updating (w:dirty, as pandoc --toc
-                                              writes) are refreshed without it;
+                                              a document with any field marked for updating (w:dirty,
+                                              as pandoc --toc writes) has all its fields refreshed
+                                              without it, as Word does when it opens it;
                                               an .xml file is a Word XML Document (Flat OPC), or with
                                               --format wordml2003 a Word 2003 XML Document;
                                               --markup (Print Markup): comments beside each page and
@@ -484,13 +485,12 @@ fn report_lines(json: &Value) -> Vec<String> {
 /// # Arguments
 ///
 /// * `s` - The active document [`Session`] whose unlocked fields should be refreshed.
-/// * `dirty_only` - Only the fields marked as out of date (`w:dirty`); the others keep their results.
 ///
 /// # Errors
 ///
 /// Returns `Err(Failure)` if the command fails with an error other than `CmdError::Disabled`.
-fn update_fields(s: &mut Session, dirty_only: bool) -> Result<(), Failure> {
-    if let Err(e) = s.run("references.updateFields", &json!({"all": true, "dirtyOnly": dirty_only})) {
+fn update_fields(s: &mut Session) -> Result<(), Failure> {
+    if let Err(e) = s.run("references.updateFields", &json!({"all": true})) {
         if matches!(e, CmdError::Disabled(_)) {
             eprintln!("wordcraft-cli: warning: {e}");
         } else {
@@ -532,12 +532,13 @@ fn run_convert(rest: &[String], open: impl Fn(&str, Option<&str>) -> Result<Sess
     let password = password_from(rest)?;
     let mut s = open(&i, password.as_deref())?;
     if rest.iter().any(|a| a == "--update-fields") {
-        update_fields(&mut s, false)?;
+        update_fields(&mut s)?;
     } else if wordcraft_engine::cmd::references::has_dirty_fields(&s.doc) {
-        // A field marked as stale (`w:dirty`) is to be updated before it is shown, as Word does
-        // when it opens such a file: pandoc's `--toc` writes an empty table of contents that way
-        // (#6771). Fields without the mark keep their stored results, as Word shows them.
-        update_fields(&mut s, true)?;
+        // A field marked as stale (`w:dirty`) makes Word ask on open whether to update the
+        // document's fields, and Yes updates every unlocked one, not only those marked (measured
+        // with Microsoft 365 Word); pandoc's `--toc` writes an empty table of contents that way
+        // (#6771). A document without the mark keeps its stored results.
+        update_fields(&mut s)?;
     }
     let r = if let Some(level) = pdfa {
         s.run("file.exportPdf", &json!({"path": o, "markup": markup, "strict": strict, "pdfa": level}))
