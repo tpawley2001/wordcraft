@@ -65,14 +65,15 @@ impl Exporter<'_> {
         }
     }
 
-    /// The page's link annotations, each with the `Link` element its text is in (if tagged).
-    pub(crate) fn annotations(&self, fit: Fit) -> Vec<(Annotation, Option<(usize, usize)>)> {
+    /// The page's link annotations, each with the `Link` element its text is in (if tagged) and
+    /// where it is read.
+    pub(crate) fn annotations(&self, fit: Fit) -> Vec<(Annotation, Option<(usize, usize)>, (usize, usize))> {
         let mut v = Vec::new();
-        for LinkArea { rect: (x0, y0, x1, y1), target, owner } in &self.links {
+        for LinkArea { rect: (x0, y0, x1, y1), target, owner, read } in &self.links {
             let ((x0, y0), (x1, y1)) = (fit.point(*x0, *y0), fit.point(*x1, *y1));
             let Some(rect) = krilla::geom::Rect::from_ltrb(x0, y0, x1, y1) else { continue };
             let Some(t) = self.link_target(target) else { continue };
-            v.push((Annotation::new_link(LinkAnnotation::new(rect, t), Some(target.clone())), *owner));
+            v.push((Annotation::new_link(LinkAnnotation::new(rect, t), Some(target.clone())), *owner, *read));
         }
         v
     }

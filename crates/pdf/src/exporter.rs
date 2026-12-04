@@ -28,6 +28,9 @@ pub(crate) struct LinkArea {
     pub(crate) rect: (f32, f32, f32, f32),
     pub(crate) target: String,
     pub(crate) owner: Option<(usize, usize)>,
+    /// Where it is read ([`TagEntry::read`]): a link with no `Link` element of its own (one in a
+    /// header or footer) gets one there.
+    pub(crate) read: (usize, usize),
 }
 
 pub(crate) struct Exporter<'a> {
@@ -611,7 +614,10 @@ impl Exporter<'_> {
         dopts.hide_drawings = !self.drawings;
         // What the items share (the authors' colours, the clipped cells) is worked out once per page.
         let shown = ItemDisplay::new(self.doc, page);
-        for it in page.header.iter().chain(page.footer.iter()) {
+        // The header is read before the page's text and the footer after it: their links'
+        // `Link` elements go there (the header and footer themselves are artifacts).
+        for (it, place) in page.header.iter().map(|it| (it, 0)).chain(page.footer.iter().map(|it| (it, usize::MAX))) {
+            self.read.1 = place;
             let draws = shown.draws(it, &dopts);
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| {
                 for d in &draws {
@@ -620,7 +626,7 @@ impl Exporter<'_> {
             });
         }
         for (i, it) in page.items.iter().enumerate() {
-            self.read.1 = page.reading.get(i).copied().unwrap_or(i);
+            self.read.1 = page.reading.get(i).copied().unwrap_or(i).saturating_add(1).min(usize::MAX - 1);
             let draws = shown.draws(it, &dopts);
             match it {
                 // A table's header row repeated at the top of a later page: read once, where the
