@@ -212,7 +212,7 @@ fn a_word_wider_than_the_narrower_column_stays_at_its_top() {
 /// there, so the balanced columns took two lines, the two-column section after them started a
 /// line lower and the document grew a third page.
 #[test]
-fn a_balanced_overflow_through_narrow_and_wide_columns_takes_one_line() {
+fn a_balanced_overflow_through_narrow_and_wide_columns_stays_inside_them() {
     use wordcraft_doc::section::{Columns, SectionProps, SectionStart};
     // In the default font a line holds 16 `xx` at 207 pt but 15 at 201.6 pt, and three
     // `abcdefghij` at either width (one at 99.2 pt).
@@ -281,8 +281,8 @@ fn a_balanced_overflow_through_narrow_and_wide_columns_takes_one_line() {
     let bottom = 792.0 - 40.5;
     let m = ((bottom - top) / h + 0.001).floor() as usize;
     assert!(m > 12, "room for the fixture's paragraphs: {m} lines from {top}, {h} apart");
-    // Section C starts one line below the second page's top and fills both its columns there.
-    let rows = ((bottom - 40.3 - h) / h + 0.001).floor() as usize;
+    // Section C starts two lines below the second page's top and fills both its columns there.
+    let rows = ((bottom - 40.3 - 2.0 * h) / h + 0.001).floor() as usize;
     let (d, b_end) = doc(m, rows);
     let l = lay(&d);
     let body_x = l.pages[0].body.x;
@@ -292,15 +292,14 @@ fn a_balanced_overflow_through_narrow_and_wide_columns_takes_one_line() {
         running.iter().any(|e| e.0 == 0 && (e.1 - col2).abs() < 0.5) && running.iter().any(|e| e.0 == 0 && (e.1 - col3).abs() < 0.5),
         "a paragraph runs from the second column into the third: {running:?}"
     );
-    // The last paragraph: 9 lines in the third column of the first page, the rest one line
-    // high on the second page, in more than one column, each line inside its column.
+    // The last paragraph: 9 lines in the third column of the first page, the three left on the
+    // second page balanced over the narrow and the wide column, two and one as Word splits a
+    // three-line tail in Word 2010's layout (#6830), each line inside its column.
     let last = pieces(&l, b_end);
     assert!(last.iter().any(|e| e.0 == 0 && (e.1 - col3).abs() < 0.5 && e.5 - e.4 == 9), "9 lines on the first page: {last:?}");
     let rest: Vec<_> = last.iter().filter(|e| e.0 == 1).collect();
-    assert!(rest.len() > 1, "the rest is balanced over the columns: {last:?}");
-    for e in &rest {
-        assert!((e.2 - 40.3).abs() < 0.05 && e.5 - e.4 == 1, "the balanced rest takes one line: {last:?}");
-    }
+    assert!(rest.iter().all(|e| (e.2 - 40.3).abs() < 0.05), "the rest starts each column at the top: {last:?}");
+    assert_eq!(rest.iter().map(|e| e.5 - e.4).collect::<Vec<_>>(), [2, 1], "the rest is balanced over two columns: {last:?}");
     let cols: Vec<(f32, f32)> = d.last_section.column_boxes().iter().map(|(x, w)| (body_x + x, *w)).collect();
     assert!(!cols.is_empty());
     for it in &l.pages[1].items {
@@ -316,6 +315,9 @@ fn a_balanced_overflow_through_narrow_and_wide_columns_takes_one_line() {
         }
     }
     let c_top = pieces(&l, b_end + 1);
-    assert!(c_top.first().is_some_and(|e| e.0 == 1 && (e.2 - (40.3 + h)).abs() < 0.05), "section C starts a line down the second page: {c_top:?}");
+    assert!(
+        c_top.first().is_some_and(|e| e.0 == 1 && (e.2 - (40.3 + 2.0 * h)).abs() < 0.05),
+        "section C starts two lines down the second page: {c_top:?}"
+    );
     assert_eq!(l.pages.len(), 2, "section B's rest and section C fit the second page");
 }
