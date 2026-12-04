@@ -75,3 +75,35 @@ fn a_text_frame_after_a_hidden_mark_is_not_joined() {
         assert_eq!(label, Some(true), "the framed paragraph keeps its number (frame from the table style: {from_style})");
     }
 }
+
+/// In a table cell a frame placed on the page or the margin keeps its text in the cell, so the
+/// paragraph is not placed apart: a hidden mark before it joins it like any paragraph
+/// (from storytold/wordcraft f6f7e9414e, #8450).
+#[test]
+fn a_margin_anchored_frame_in_a_cell_joins_after_a_hidden_mark() {
+    let mut d = Document::from_text("Alpha\nOmega");
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().mark.hidden = Some(true);
+    d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.frame =
+        Some(TextFrame { h_anchor: "page".into(), v_anchor: "margin".into(), ..Default::default() });
+    in_cell(&mut d);
+
+    let l = lay(&d);
+    let alpha = top_of(&l, &Path(vec![0, 0, 0, 0]));
+    let omega = top_of(&l, &Path(vec![0, 0, 0, 1]));
+    assert!((omega - alpha).abs() < 1.0, "framed paragraph should share hidden-mark line: {alpha} vs {omega}");
+}
+
+/// The same for a frame placed relative to the page vertically.
+#[test]
+fn a_page_anchored_frame_in_a_cell_joins_after_a_hidden_mark() {
+    let mut d = Document::from_text("Alpha\nOmega");
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().mark.hidden = Some(true);
+    d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.frame =
+        Some(TextFrame { h_anchor: "page".into(), v_anchor: "page".into(), y: 300.0, ..Default::default() });
+    in_cell(&mut d);
+
+    let l = lay(&d);
+    let alpha = top_of(&l, &Path(vec![0, 0, 0, 0]));
+    let omega = top_of(&l, &Path(vec![0, 0, 0, 1]));
+    assert!((omega - alpha).abs() < 1.0, "framed paragraph should share hidden-mark line: {alpha} vs {omega}");
+}
