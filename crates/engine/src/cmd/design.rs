@@ -5,7 +5,7 @@ use std::sync::Arc;
 use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind, PathShape};
 use wordcraft_doc::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, Rgb, TextColor};
 use wordcraft_doc::wordart::{GradStop, MAX_STOPS};
-use wordcraft_doc::{PagePattern, PagePicture, Watermark, styles};
+use wordcraft_doc::{PagePattern, PagePicture, StyleKind, Watermark, styles};
 
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -252,11 +252,19 @@ fn para_spacing(s: &mut Session, v: &Value) -> CmdResult {
         "double" => (0.0, 8.0, 2.0),
         _ => (0.0, 8.0, 1.15),
     };
-    let defaults = &mut Arc::make_mut(&mut s.doc.styles).default_para;
-    defaults.space_before = Some(before);
-    defaults.space_after = Some(after);
-    (defaults.space_before_lines, defaults.space_after_lines) = (None, None);
-    defaults.line_spacing = Some(LineSpacing::Multiple(line));
+    let apply = |p: &mut wordcraft_doc::props::ParaProps| {
+        p.space_before = Some(before);
+        p.space_after = Some(after);
+        (p.space_before_lines, p.space_after_lines) = (None, None);
+        p.line_spacing = Some(LineSpacing::Multiple(line));
+    };
+    let sheet = Arc::make_mut(&mut s.doc.styles);
+    apply(&mut sheet.default_para);
+    // Word's presets set Normal and the built-in paragraph styles (the headings) too, so a
+    // heading's own spacing doesn't outlast the preset (#1913); custom styles keep theirs.
+    for style in sheet.styles.iter_mut().filter(|style| style.builtin && style.kind == StyleKind::Paragraph) {
+        apply(&mut style.para);
+    }
     sel_result(s)
 }
 
@@ -508,4 +516,34 @@ fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
         sect.page_borders_display = display.filter(|_| borders.is_some()).map(str::to_string);
     }
     sel_result(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wordcraft_doc::{Document, Style};
+
+    #[test]
+    fn paragraph_spacing_preset_updates_builtin_styles_and_keeps_custom_styles() {
+        let mut s = Session::new(Document::new());
+        Arc::make_mut(&mut s.doc.styles).styles.push(Style {
+            id: "CustomSpacing".into(),
+            name: "Custom Spacing".into(),
+            kind: StyleKind::Paragraph,
+            builtin: false,
+            para: wordcraft_doc::props::ParaProps { space_after: Some(24.0), ..Default::default() },
+            ..Default::default()
+        });
+
+        s.run("design.paragraphSpacing", &json!({"value": "double"})).unwrap();
+
+        let normal = s.doc.styles.get("Normal").unwrap();
+        assert_eq!(normal.para.line_spacing, Some(LineSpacing::Multiple(2.0)));
+        let heading = s.doc.styles.get("Heading1").unwrap();
+        assert_eq!((heading.para.space_before, heading.para.space_after), (Some(0.0), Some(8.0)));
+        assert_eq!(heading.para.line_spacing, Some(LineSpacing::Multiple(2.0)));
+        let custom = s.doc.styles.get("CustomSpacing").unwrap();
+        assert_eq!(custom.para.space_after, Some(24.0));
+        assert_eq!(custom.para.line_spacing, None);
+    }
 }

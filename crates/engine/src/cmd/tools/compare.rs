@@ -448,7 +448,11 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx: 
                                 // removes it instead of leaving an empty paragraph. A mark with a
                                 // section break keeps the tracking it had: accepting the deleted
                                 // text must not remove the break with it.
-                                let mut gone = mark_block(x, &|c| c.del = Some(ctx.del));
+                                // An existing deletion is another author's: keep their
+                                // revision stamp instead of re-attributing it to this compare.
+                                let mut gone = mark_block(x, &|c| {
+                                    c.del.get_or_insert(ctx.del);
+                                });
                                 if let (Block::Para(p), Block::Para(orig)) = (&mut gone, &**x)
                                     && p.section.is_some()
                                 {
@@ -457,6 +461,8 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx: 
                                 out.push(Arc::new(gone));
                             }
                             if let Some(x) = b {
+                                // The revised side's stamps name revisions of the revised
+                                // document, not this one's: overwrite them.
                                 out.push(Arc::new(mark_block(x, &|c| c.ins = Some(ctx.ins))));
                             }
                         }
