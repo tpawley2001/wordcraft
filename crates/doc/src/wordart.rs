@@ -211,6 +211,31 @@ impl TextEffects {
     pub fn is_empty(&self) -> bool {
         *self == TextEffects::default()
     }
+    /// Effects that change nothing but, perhaps, the colour: no fill or an opaque solid one, no
+    /// outline or one without a line, and no shadow, glow, reflection, bevel or 3-D. Word writes
+    /// such effects on ordinary text and draws it as ordinary text.
+    pub fn is_plain(&self) -> bool {
+        let fill = match &self.fill {
+            None => true,
+            Some(TextFill::Solid { transparency, .. }) => *transparency == 0.0,
+            Some(TextFill::None | TextFill::Gradient { .. }) => false,
+        };
+        let outline = self.outline.as_ref().is_none_or(|o| o.color.is_none() || o.width.is_nan() || o.width <= 0.0);
+        fill && outline
+            && self.shadow.is_none()
+            && self.shadow_extra.is_none()
+            && self.glow.is_none()
+            && self.reflection.is_none()
+            && self.bevel.is_none()
+            && self.three_d.is_none()
+    }
+    /// The solid fill's colour, which Word paints over the run's own.
+    pub fn solid_fill_color(&self) -> Option<Rgb> {
+        match &self.fill {
+            Some(TextFill::Solid { color, .. }) => Some(*color),
+            _ => None,
+        }
+    }
     /// Finite, in range; zero-size glows dropped.
     pub fn sanitized(&self) -> TextEffects {
         TextEffects {
