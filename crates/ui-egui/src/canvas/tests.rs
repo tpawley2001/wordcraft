@@ -1316,6 +1316,25 @@ fn ctrl_drag_copies_an_object() {
     assert_eq!((objects(&mut h), xs(&mut h)), (2, vec![350]));
 }
 
+/// Two Up centres the shorter page of a spread: the next spread's shorter first page starts lower than its row, and
+/// the gap to the page above is measured to the row's top, so a visible sliver of page 0 still counts (#7149).
+#[test]
+fn the_page_in_view_measures_to_the_next_spreads_top() {
+    // Heights 100,100 | 100,200 with a gap of 10: the taller page of the second spread sits higher than its shorter
+    // neighbour, which is centred beside it.
+    let gap = 10.0;
+    let rects: Vec<Rect> = [(0.0, 0.0, 100.0), (90.0, 0.0, 100.0), (0.0, 160.0, 100.0), (90.0, 110.0, 200.0)]
+        .iter()
+        .map(|&(x, y, h)| Rect::from_min_size(pos2(x, y), vec2(80.0, h)))
+        .collect();
+    let bands: Vec<(f32, f32)> = rects.iter().map(|r| (0.0, r.height())).collect();
+    assert!(rects[2].min.y > rects[3].min.y, "the shorter page is centred below the row's top");
+    let row_end = rects[0].max.y;
+    let at = |shown: f32| row_end - shown;
+    assert_eq!(viewed_page(None, &rects, &bands, at(gap * 2.0), 100.0), 0, "more than the gap of the first spread shows");
+    assert_eq!(viewed_page(None, &rects, &bands, at(gap / 2.0), 100.0), 2, "less than the gap is a sliver");
+}
+
 /// #856: the left margin beside body text is Word's selection bar. A click selects the line,
 /// a double-click the paragraph, a triple-click (or Ctrl/⌘+click) the document; dragging
 /// selects whole lines and Shift+click extends by lines.
@@ -7358,6 +7377,61 @@ fn a_comment_across_pages_changes_the_pages_between() {
     d.insert_object(&Pos::body(0, 0), InlineObject::CommentStart { id: 0 }, &CharProps::default()).unwrap();
     let commented = wordcraft_layout::layout(&d, &mut cache, &opts);
     assert_ne!(pages::page_content_key(&plain.pages[1]), pages::page_content_key(&commented.pages[1]));
+}
+
+/// `viewed_page` with the sliver of the page above that Go To leaves at the top of the window: it is not the page in view.
+#[test]
+fn a_sliver_of_the_page_above_is_not_the_page_in_view() {
+    let rects: Vec<Rect> = (0..4).map(|i| Rect::from_min_size(pos2(0.0, i as f32 * 110.0), vec2(80.0, 100.0))).collect();
+    let bands = vec![(0.0, 100.0); 4];
+    // The gap between pages is 10; page 2 ends at 320. A window top 4 above its end shows 4 of it: a sliver.
+    assert_eq!(viewed_page(None, &rects, &bands, 316.0, 100.0), 3, "4 points of page 2 is a sliver");
+    assert_eq!(viewed_page(None, &rects, &bands, 310.0, 100.0), 3, "as much as the gap is still a sliver");
+    assert_eq!(viewed_page(None, &rects, &bands, 300.0, 100.0), 2, "20 points of page 2 is the page in view");
+}
+
+/// Rects of 80 wide from (x, y, height).
+fn sliver_rects(at: &[(f32, f32, f32)]) -> Vec<Rect> {
+    at.iter().map(|&(x, y, h)| Rect::from_min_size(pos2(x, y), vec2(80.0, h))).collect()
+}
+
+/// In Columns and Two Up the pages are stored row by row: the gap to measure is the one to the page below, not to the
+/// page beside.
+#[test]
+fn a_sliver_of_a_row_above_is_not_the_page_in_view_with_columns() {
+    let rects = sliver_rects(&[(0.0, 0.0, 100.0), (90.0, 0.0, 100.0), (0.0, 110.0, 100.0), (90.0, 110.0, 100.0)]);
+    let bands = vec![(0.0, 100.0); 4];
+    // The first row ends at 100 and the next starts at 110: a window top at 96 shows 4 points of it, a sliver.
+    assert_eq!(viewed_page(None, &rects, &bands, 96.0, 100.0), 2, "4 points of the row above is a sliver");
+    assert_eq!(viewed_page(None, &rects, &bands, 80.0, 100.0), 0, "20 points of the first row is the page in view");
+}
+
+/// A last row that is not full has no page below the one above it: the gap is still the one to the next row.
+#[test]
+fn a_sliver_of_a_row_above_is_not_the_page_in_view_with_an_incomplete_last_row() {
+    let rects = sliver_rects(&[(0.0, 0.0, 100.0), (90.0, 0.0, 100.0), (0.0, 110.0, 100.0)]);
+    let bands = vec![(0.0, 100.0); 3];
+    assert_eq!(viewed_page(None, &rects, &bands, 96.0, 100.0), 2, "4 points of the row above is a sliver");
+    assert_eq!(viewed_page(None, &rects, &bands, 80.0, 100.0), 0, "20 points of the first row is the page in view");
+}
+
+/// Pages of different heights share a row and the next row starts below the tallest: the gap is measured from the row's bottom.
+#[test]
+fn a_shorter_page_in_a_taller_row_is_still_the_page_in_view() {
+    let rects = sliver_rects(&[(0.0, 0.0, 100.0), (90.0, 0.0, 200.0), (0.0, 210.0, 100.0), (90.0, 210.0, 100.0)]);
+    let bands = vec![(0.0, 100.0), (0.0, 200.0), (0.0, 100.0), (0.0, 100.0)];
+    assert_eq!(viewed_page(None, &rects, &bands, 50.0, 100.0), 0, "the short page is fully visible, the row gap is 10 not 110");
+    assert_eq!(viewed_page(None, &rects, &bands, 196.0, 100.0), 2, "4 points of the tall page's row is a sliver");
+}
+
+/// Two Up with a cover: page 0 is a row of its own, so there is no page `columns` after it.
+#[test]
+fn a_sliver_of_the_cover_is_not_the_page_in_view() {
+    let rects = sliver_rects(&[(90.0, 0.0, 100.0), (0.0, 110.0, 100.0), (90.0, 110.0, 100.0), (0.0, 220.0, 100.0)]);
+    let bands = vec![(0.0, 100.0); 4];
+    assert_eq!(viewed_page(None, &rects, &bands, 96.0, 100.0), 1, "4 points of the cover is a sliver");
+    assert_eq!(viewed_page(None, &rects, &bands, 80.0, 100.0), 0, "20 points of the cover is the page in view");
+    assert_eq!(viewed_page(None, &rects, &bands, 206.0, 100.0), 3, "4 points of the spread is a sliver");
 }
 
 /// A window in the background shows no caret and asks for no frames to blink one (#7674). The page keeps the keyboard

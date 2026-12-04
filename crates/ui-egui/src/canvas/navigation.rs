@@ -67,12 +67,42 @@ pub(super) fn top_page(rects: &[Rect], bands: &[(f32, f32)], y: f32) -> usize {
 
 /// The page being looked at (#3880): the page of `caret` (page, top, bottom in content
 /// coordinates) while any of it is inside the window (`top` .. `top + height`), else the page at
-/// the window's top ([`top_page`]).
+/// the window's top ([`top_page`]). A page whose shown part at the top is no more than the gap to
+/// the page below it (the next row down) does not count: Go To leaves the pages' margin above a
+/// page, which is more than that gap, so a sliver of the page above still shows (#7149).
 pub(super) fn viewed_page(caret: Option<(usize, f32, f32)>, rects: &[Rect], bands: &[(f32, f32)], top: f32, height: f32) -> usize {
     match caret {
         Some((page, from, to)) if on_screen(from, to, top, height) => page,
-        _ => top_page(rects, bands, top),
+        _ => (0..rects.len()).position(|i| shown_end(rects, bands, i) > top + gap_below(rects, bands, i)).unwrap_or(rects.len().saturating_sub(1)),
     }
+}
+
+/// The top of page `i`'s shown band in content coordinates (the whole page without a band).
+fn shown_start(rects: &[Rect], bands: &[(f32, f32)], i: usize) -> f32 {
+    rects.get(i).map_or(0.0, |r| r.min.y + bands.get(i).map_or(0.0, |b| b.0))
+}
+
+/// The bottom of page `i`'s shown band in content coordinates (the whole page without a band).
+fn shown_end(rects: &[Rect], bands: &[(f32, f32)], i: usize) -> f32 {
+    rects.get(i).map_or(0.0, |r| r.min.y + bands.get(i).map_or(r.height(), |b| b.1))
+}
+
+/// The gap between page `i`'s row and the row below it: from the bottom of the row (the tallest
+/// page between `i` and the page below, as pages of different heights share a row) to the top of
+/// the next row (its highest page: shorter pages may sit lower). The page below is the first later
+/// page whose shown part starts at or below `i`'s end, whatever the column (an incomplete last
+/// row, a Two Up cover) and with Hide White Space (a seam). 0 without a page below.
+fn gap_below(rects: &[Rect], bands: &[(f32, f32)], i: usize) -> f32 {
+    let end = shown_end(rects, bands, i);
+    let Some(j) = ((i + 1)..rects.len()).find(|&j| shown_start(rects, bands, j) >= end) else { return 0.0 };
+    let row_end = (i..j).map(|k| shown_end(rects, bands, k)).fold(end, f32::max);
+    // The next row: the pages from `j` on that share its height on screen.
+    let (row_top, row_bottom) = (shown_start(rects, bands, j), shown_end(rects, bands, j));
+    let next_top = (j..rects.len())
+        .take_while(|&k| shown_start(rects, bands, k) < row_bottom && shown_end(rects, bands, k) > row_top)
+        .map(|k| shown_start(rects, bands, k))
+        .fold(row_top, f32::min);
+    (next_top - row_end).max(0.0)
 }
 
 /// Whether any of `from` .. `to` (content coordinates) is inside the window `top` .. `top + height`:

@@ -686,6 +686,10 @@ fn save(app: &mut WordApp, ui: &mut Ui) {
     } else if r.changed() {
         app.autosave = autosave;
         app.session.autosave = autosave;
+        // The Options row explicitly enables AutoSave for the active saved document.
+        if autosave && app.saved_here() {
+            app.autosave_choice = None;
+        }
     }
     note(ui, "AutoSave writes your changes to the file a moment after you stop typing.");
     let keep = app.session.prefs.keep_last_autorecovered;

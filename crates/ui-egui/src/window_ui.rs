@@ -237,6 +237,7 @@ impl WordApp {
             print_document: _,
             // Per document: the shown document's, swapped with `parked` on a document switch.
             autosave_path: _,
+            autosave_choice: _,
             read_from: _,
             last_saved: _,
             comment_drafts: _,
