@@ -5,7 +5,7 @@ use super::chars::{
 };
 use super::grid::{hint_ambiguous, takes_east_asian_font};
 use super::model::{ClKind, Cluster, Enclosed, FaceRun, Glyph, NumPart, ParaEnv, RubyLayout, StyleRun, SymbolRun};
-use super::{Arc, CombineBrackets, Document, FaceRef, NumeralMode, ResolvedChar, RubyAlign, SOFT_HYPHEN};
+use super::{Arc, CombineBrackets, Document, FaceRef, NumeralMode, OBJ, ResolvedChar, RubyAlign, SOFT_HYPHEN};
 use wordcraft_fonts::ShapeContext;
 
 pub(super) struct Builder<'a> {
@@ -97,6 +97,113 @@ struct SegmentInput<'a> {
     context: &'a [bool],
 }
 
+/// Whether `face` draws `cluster`, a character and its combining marks, with no missing glyph.
+/// The shaper composes a pair the face has a precomposed glyph for (`=` and U+0338 as `≠`), so a
+/// face without the mark itself can still draw the pair.
+fn draws_all(face: FaceRef, cluster: &str) -> bool {
+    let glyphs = wordcraft_fonts::shape_in(&face, cluster, &[], |c| c, ShapeContext::default());
+    !glyphs.is_empty() && glyphs.iter().all(|g| g.gid != 0)
+}
+
+/// A face other than `current` that draws all of `cluster` (CSS Fonts 4 §5.3, cluster matching):
+/// the run's Thai face or its own font when one does, else the first face in fallback order with
+/// every character of it that draws something.
+fn mark_cluster_face(cluster: &str, current: FaceRef, run_face: Option<FaceRef>, primary: FaceRef, bold: bool, italic: bool) -> Option<FaceRef> {
+    if let Some(f) = run_face.into_iter().chain([primary]).filter(|f| f.id() != current.id()).find(|f| draws_all(*f, cluster)) {
+        return Some(f);
+    }
+    let chars: Vec<char> = cluster.chars().filter(|c| draws_something(*c)).collect();
+    wordcraft_fonts::FontDb::global().fallback_for_run(&chars, primary.id(), bold, italic).map(|f| FaceRef::of(&f))
+}
+
+/// The character the marks after `c` (at byte `i`, drawn as `dc`) belong to: `c` unless it is a
+/// mark itself, which leaves `base` as it was.
+fn mark_base(base: Option<(usize, char)>, mark: bool, i: usize, c: char, dc: char) -> Option<(usize, char)> {
+    if mark { base } else { (!c.is_control() && c != OBJ).then_some((i, dc)) }
+}
+
+/// Whether `c` is set at the small-capitals size. Small Caps draws lowercase letters, and the space
+/// and ideographic space, at that size, as Word does; a no-break space, digits and punctuation keep
+/// the full size, and All Caps wins over Small Caps (#7062). A mark is set like the character it
+/// belongs to (the open segment `cur`), as for `complex`, so the two stay in one shaping run and
+/// its cluster is matched whole (#7865).
+fn small_key(cur: Option<SegKey>, mark: bool, rc: &ResolvedChar, c: char) -> bool {
+    match cur {
+        Some(k) if mark => k.small,
+        _ => rc.small_caps && !rc.caps && (c.is_lowercase() || c == ' ' || c == '\u{3000}'),
+    }
+}
+
+/// What [`place_mark`] reads about the run a mark is in.
+struct MarkCtx<'t> {
+    text: &'t str,
+    run_face: Option<FaceRef>,
+    primary: FaceRef,
+    bold: bool,
+    italic: bool,
+}
+
+/// The segment [`Builder::segment_keys`] has open: the segments before it, where it starts, and
+/// its key.
+struct OpenSeg<'s> {
+    segs: &'s mut Vec<(usize, usize, SegKey)>,
+    start: &'s mut usize,
+    cur: &'s mut Option<SegKey>,
+}
+
+/// Where a combining mark `c` (drawn as `dc`; `mark` false for any other character, or one that
+/// keeps its face anyway) goes, in the open segment: whether it stays in
+/// that segment's face with the character it belongs to, and the face its character and marks
+/// moved to when they did. A mark stays in the face of the character it belongs to (Arabic harakat
+/// with their letter, so the letters join) while that face draws it. When it doesn't, the
+/// character and its marks go together to a face that draws them all (CSS Fonts 4 §5.3, cluster
+/// matching): the open segment is ended before the character. With no such face, a mark in
+/// left-to-right text that isn't complex script is matched on its own like any other character;
+/// in right-to-left or complex-script text it stays with its letter (#7865). A cluster is matched
+/// once, at its first mark the face lacks (`matched`): matching it again at every later mark would
+/// make a long run of marks quadratic. `base` is where the character the mark belongs to starts,
+/// and that character as drawn.
+fn place_mark(
+    ctx: &MarkCtx<'_>,
+    c: char,
+    dc: char,
+    mark: bool,
+    base: Option<(usize, char)>,
+    matched: &mut Option<(usize, bool)>,
+    open: OpenSeg<'_>,
+) -> (bool, Option<Option<FaceRef>>) {
+    let Some(k) = (*open.cur).filter(|k| mark && !k.emoji) else { return (false, None) };
+    let current = k.face.unwrap_or(ctx.primary);
+    if !draws_something(c) || current.covers(dc) {
+        return (true, None);
+    }
+    let fallback = k.complex || k.rtl;
+    let Some((at, b)) = base.filter(|(at, _)| *at >= *open.start) else { return (fallback, None) };
+    if let Some((done, stays)) = *matched
+        && done == at
+    {
+        return (stays, None);
+    }
+    let marks = ctx.text.get(at..).unwrap_or("").chars().skip(1).map(drawn_hyphen).take_while(|m| is_mark(*m));
+    let all: String = std::iter::once(b).chain(marks).inspect(|_| crate::work::steps(1)).collect();
+    let placed = if draws_all(current, &all) {
+        (true, None)
+    } else if let Some(f) = mark_cluster_face(&all, current, ctx.run_face, ctx.primary, ctx.bold, ctx.italic) {
+        // The character goes to that face with its marks.
+        if at > *open.start {
+            open.segs.push((*open.start, at, k));
+            *open.start = at;
+        }
+        let face = (f.id() != ctx.primary.id()).then_some(f);
+        *open.cur = Some(SegKey { face, ..k });
+        (false, Some(face))
+    } else {
+        (fallback, None)
+    };
+    *matched = Some((at, placed.0 || placed.1.is_some()));
+    placed
+}
+
 impl<'a> Builder<'a> {
     /// Displayed form of `c` at run-relative byte `at` (Word › Numeral): one char in, one
     /// char out. `rtl` is the shaping direction; in Context mode `context` (from
@@ -139,6 +246,10 @@ impl<'a> Builder<'a> {
         let mut seg_start = 0;
         let mut cur: Option<SegKey> = None;
         let mut segs = Vec::new();
+        // The character the marks after it belong to: where it starts, and as drawn.
+        let mut base: Option<(usize, char)> = None;
+        // The character whose cluster was matched, and whether its marks stay with it.
+        let mut matched: Option<(usize, bool)> = None;
         for (i, c) in text.char_indices() {
             let rtl = use_levels && levels.get(lbase + i).is_some_and(|l| l % 2 == 1);
             if !clusters.is_empty() && i >= cluster_end {
@@ -173,10 +284,18 @@ impl<'a> Builder<'a> {
                 _ => rc_cs.is_some() && rc.uses_complex(dc),
             };
             let primary = if complex { primary_cs.unwrap_or(primary) } else { primary };
+            let (bold, italic) = if complex { (rc.bold_cs, rc.italic_cs) } else { (rc.bold, rc.italic) };
+            // A combining mark its character's face lacks ([`place_mark`], #7865). A symbol font's
+            // codes and an emoji cluster keep their face.
+            let ctx = MarkCtx { text, run_face, primary, bold, italic };
+            let open = OpenSeg { segs: &mut segs, start: &mut seg_start, cur: &mut cur };
+            let (with_base, moved) = place_mark(&ctx, c, dc, mark && emoji.is_none() && sym.is_none(), base, &mut matched, open);
+            base = mark_base(base, mark, i, c, dc);
             let mut spaced = false;
             let face = match (emoji, cur) {
                 (Some(face), _) => Some(face),
-                (None, Some(k)) if mark && !k.emoji => {
+                (None, _) if moved.is_some() => moved.flatten(),
+                (None, Some(k)) if mark && !k.emoji && (with_base || sym.is_some()) => {
                     spaced = twin;
                     k.face
                 }
@@ -203,17 +322,11 @@ impl<'a> Builder<'a> {
                 // Stay in the fallback face the word started in while it covers the letters.
                 (None, Some(SegKey { face: Some(face), .. })) if !prev_emoji && !twin && face.covers(dc) => Some(face),
                 _ if !complex && ea_face.is_some() && crate::kinsoku::is_east_asian(c) => ea_face,
-                _ => {
-                    let (bold, italic) = if complex { (rc.bold_cs, rc.italic_cs) } else { (rc.bold, rc.italic) };
-                    wordcraft_fonts::FontDb::global().fallback_styled(dc, primary.id(), bold, italic).map(|f| FaceRef::of(&f))
-                }
+                _ => wordcraft_fonts::FontDb::global().fallback_styled(dc, primary.id(), bold, italic).map(|f| FaceRef::of(&f)),
             };
             twin = spaced;
-            // Small Caps draws lowercase letters, and the space and ideographic space, at the
-            // small-caps size, as Word does; a no-break space, digits and punctuation keep the
-            // full size, and All Caps wins over Small Caps (#7062).
-            let small = c.is_lowercase() || c == ' ' || c == '\u{3000}';
-            let key = SegKey { face, small: rc.small_caps && !rc.caps && small, complex, rtl, emoji: emoji.is_some() };
+            let small = small_key(cur, mark, rc, c);
+            let key = SegKey { face, small, complex, rtl, emoji: emoji.is_some() };
             match cur {
                 Some(previous) if previous.same(&key) => {}
                 Some(previous) => {

@@ -75,6 +75,8 @@ pub struct FontDb {
     /// Run before the next graphic-wide fallback answer is cached (race tests).
     #[cfg(test)]
     diagram_publish_hook: Mutex<Option<TestHook>>,
+    #[cfg(test)]
+    run_style_hook: Mutex<Option<TestHook>>,
     #[cfg(not(target_arch = "wasm32"))]
     catalog: RwLock<Vec<CatalogEntry>>,
     /// Fonts the user added at run time, and the folder they are stored in (#582).
@@ -151,6 +153,8 @@ impl FontDb {
             diagram_search_hook: Mutex::new(None),
             #[cfg(test)]
             diagram_publish_hook: Mutex::new(None),
+            #[cfg(test)]
+            run_style_hook: Mutex::new(None),
             #[cfg(not(target_arch = "wasm32"))]
             catalog: RwLock::new(Vec::new()),
             user: RwLock::new(user::UserFonts::default()),
