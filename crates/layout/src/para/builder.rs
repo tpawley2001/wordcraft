@@ -1526,12 +1526,12 @@ pub(crate) fn left_out(doc: &Document, rc: &ResolvedChar, show_hidden: bool, hid
     (rc.hidden && !show_hidden) || hide_deleted.leaves_out(doc, rc.ins, rc.del)
 }
 
-/// `font` names Courier New (its first non-empty family).
 /// Times New Roman or one of its metric twins.
 fn is_times_twin(family: &str) -> bool {
     ["Times New Roman", "Liberation Serif", "Tinos"].iter().any(|f| family.eq_ignore_ascii_case(f))
 }
 
+/// `font` names Courier New (its first non-empty family).
 fn is_courier_new(font: &str) -> bool {
     font.split(';').map(str::trim).find(|f| !f.is_empty()).is_some_and(|f| f.eq_ignore_ascii_case("courier new"))
 }
