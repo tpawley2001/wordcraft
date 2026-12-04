@@ -1294,6 +1294,68 @@ fn reading_layout_reflows_into_viewport_height_pages_without_changing_print_layo
 }
 
 #[test]
+fn reading_layout_fits_a_wide_table_to_the_column() {
+    crate::test_fonts();
+    // #7988: a 468 pt table is wider than a reading column but must not run past its edge, however it is indented or mirrored.
+    let cases = [(0.0, false, None), (36.0, false, None), (36.0, true, None)];
+    let aligned = [None, Some(Align::Left), Some(Align::Center), Some(Align::Right)].map(|a| (36.0, false, a));
+    let aligned_rtl = [Some(Align::Left), Some(Align::Right)].map(|a| (36.0, true, a));
+    for (indent, rtl, align) in cases.into_iter().chain(aligned).chain(aligned_rtl) {
+        let mut d = Document::from_text("Before.");
+        let mut t = Table::new(2, 4, 468.0);
+        t.props.indent = Some(indent);
+        t.props.bidi_visual = rtl;
+        t.props.align = align;
+        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        let opts = LayoutOptions { view: ViewMode::Read, web_width: 360.0, read_height: 600.0, ..Default::default() };
+        let l = layout(&d, &mut LayoutCache::new(), &opts);
+        let p = &l.pages[0];
+        let cells: Vec<_> = p.items.iter().filter_map(|i| if let Placed::Cell { rect, .. } = i { Some(*rect) } else { None }).collect();
+        let (left, right) = cells.iter().fold((f32::MAX, 0.0f32), |(l, r), c| (l.min(c.x), r.max(c.x + c.w)));
+        assert!(right > left, "cells placed");
+        assert!(right <= p.body.x + p.body.w + 0.5, "indent {indent} rtl {rtl} {align:?}: right {right} vs column {}", p.body.x + p.body.w);
+        assert!(left >= p.body.x - 0.5, "indent {indent} rtl {rtl} {align:?}: left {left} vs column {}", p.body.x);
+    }
+}
+
+#[test]
+fn reading_layout_preserves_table_width_with_an_excessive_indent() {
+    crate::test_fonts();
+    for rtl in [false, true] {
+        let frame = |indent, view| {
+            let mut doc = Document::from_text("Before.");
+            doc.settings.compat_mode = 15;
+            let mut table = Table::new(2, 4, 468.0);
+            table.props.fixed = true;
+            table.props.indent = Some(indent);
+            table.props.bidi_visual = rtl;
+            doc.insert_block(StoryRef::Body, &Path::top(1), Block::Table(table)).unwrap();
+            let opts = LayoutOptions { view, web_width: 360.0, read_height: 600.0, ..Default::default() };
+            let layout = layout(&doc, &mut LayoutCache::new(), &opts);
+            let page = &layout.pages[0];
+            let cells: Vec<_> = page.items.iter().filter_map(|item| if let Placed::Cell { rect, .. } = item { Some(*rect) } else { None }).collect();
+            assert_eq!(cells.len(), 8);
+            let (left, right) = cells.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), cell| (l.min(cell.x), r.max(cell.x + cell.w)));
+            let start = if rtl { page.body.x + page.body.w - right } else { left - page.body.x };
+            (start, right - left, page.body.w)
+        };
+        let (start, width, column) = frame(0.0, ViewMode::Read);
+        let (indented, _, _) = frame(36.0, ViewMode::Read);
+        assert!((indented - start - 36.0).abs() < 0.5, "ordinary indent is preserved");
+        for indent in [400.0, column - 12.0] {
+            let (start, fitted, _) = frame(indent, ViewMode::Read);
+            assert!(fitted + 0.5 >= width / 2.0, "rtl {rtl}, indent {indent}: table is only {fitted} pt wide vs {width} pt without indent");
+            assert!(start >= -0.5 && start + fitted <= column + 0.5, "table fits within the reading column");
+            assert!(start < indent, "reduce the indent to make space for the table");
+        }
+        let (print_start, print_width, _) = frame(0.0, ViewMode::Print);
+        let (print_indented, print_indented_width, _) = frame(400.0, ViewMode::Print);
+        assert!((print_indented - print_start - 400.0).abs() < 0.5, "print layout keeps the authored indent");
+        assert!((print_indented_width - print_width).abs() < 0.5, "print layout keeps the table width");
+    }
+}
+
+#[test]
 fn hit_and_caret_agree() {
     crate::test_fonts();
     let d = Document::from_text("Hello world, this is WordCraft.\nSecond paragraph here.");
@@ -3891,6 +3953,85 @@ fn a_vertical_merge_lays_out_as_one_cell() {
     // The lower half of the merge hits the restart cell (row 0), not the continuation row.
     let hit = l.cell_at(0, r1.x + 5.0, r1.y + r1.h / 2.0).unwrap();
     assert_eq!((hit.2, hit.3), (0, 0));
+}
+
+#[test]
+fn a_vertical_merge_aligns_its_text_with_the_first_page() {
+    crate::test_fonts();
+    use wordcraft_doc::props::{HeightRule, VAlign, VMerge};
+    let mut d = Document::new();
+    let mut t = Table::new(60, 2, 468.0);
+    for (i, row) in t.rows.iter_mut().enumerate() {
+        row.props.height = Some(40.0);
+        row.props.height_rule = HeightRule::Exact;
+        row.cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("row", Default::default()))];
+        row.cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(if i == 0 { "MERGED LABEL" } else { "" }, Default::default()))];
+        row.cells[0].props.vmerge = if i == 0 { VMerge::Restart } else { VMerge::Continue };
+    }
+    t.rows[0].cells[0].props.valign = Some(VAlign::Center);
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let label = l.pages[0].items.iter().find_map(|item| match item {
+        Placed::Lines { path, para, l0: _, l1, y, .. } if path.0 == [0, 0, 0, 0] => Some((*y, para.lines[*l1 - 1].top + para.lines[*l1 - 1].height)),
+        _ => None,
+    });
+    assert!(label.is_some_and(|(y, _)| y >= l.pages[0].body.y && y <= l.pages[0].body.bottom()), "{label:?}, body {:?}", l.pages[0].body);
+}
+
+#[test]
+fn a_vertical_merge_that_starts_on_a_later_page_is_aligned_within_its_rows() {
+    crate::test_fonts();
+    use wordcraft_doc::props::{HeightRule, VAlign, VMerge};
+    for direction in [TextDirection::Horizontal, TextDirection::Up] {
+        let mut d = Document::from_text("before");
+        let mut t = Table::new(40, 2, 468.0);
+        for (i, row) in t.rows.iter_mut().enumerate() {
+            row.props.height = Some(40.0);
+            row.props.height_rule = HeightRule::Exact;
+            row.cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("row", Default::default()))];
+            let merged = (20..25).contains(&i);
+            row.cells[0].blocks =
+                vec![wordcraft_doc::para_block(Paragraph::with_text(if i == 20 { "MERGED LABEL" } else { "" }, Default::default()))];
+            row.cells[0].props.vmerge = match i {
+                20 => VMerge::Restart,
+                21..=24 => VMerge::Continue,
+                _ => VMerge::None,
+            };
+            if merged {
+                row.cells[0].props.valign = Some(VAlign::Center);
+                row.cells[0].props.text_direction = direction;
+            }
+        }
+        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        let l = lay(&d);
+        let (page, rect) = l
+            .pages
+            .iter()
+            .enumerate()
+            .find_map(|(n, p)| {
+                p.items.iter().find_map(|item| match item {
+                    Placed::Cell { rect, row: 20, cell: 0, .. } => Some((n, *rect)),
+                    _ => None,
+                })
+            })
+            .unwrap();
+        assert!(page > 0, "the merge starts on a later page");
+        let item = l.pages[page].items.iter().find(|item| matches!(item, Placed::Lines { path, .. } if path.0 == [1, 20, 0, 0])).unwrap();
+        if direction.is_turned() {
+            let bounds = item.turned_bounds().unwrap();
+            assert!(bounds.y >= rect.y - 0.01 && bounds.bottom() <= rect.bottom() + 0.01, "{direction:?}: {bounds:?} in {rect:?}");
+            assert!(bounds.h > 20.0, "{direction:?}: the turned text runs along the merge: {bounds:?}");
+        } else {
+            let Placed::Lines { para, l0, l1, y, .. } = item else {
+                panic!("{item:?} is not text");
+            };
+            let bottom = para.lines[*l1 - 1].top + para.lines[*l1 - 1].height;
+            let height = para.lines[*l0].height;
+            let expected = rect.y + (rect.h - height) / 2.0;
+            assert!(*y >= rect.y - 0.01 && bottom <= rect.bottom() + 0.01, "{direction:?}: {y}..{bottom} in {rect:?}");
+            assert!((*y - expected).abs() < 1.0, "{direction:?}: centred at {y}, expected {expected}");
+        }
+    }
 }
 
 /// A 1×3 table after "before" whose middle cell holds `text` running `dir`.
@@ -7713,6 +7854,41 @@ fn cell_para(l: &DocLayout, row: u32, col: u32) -> Arc<ParaLayout> {
         .iter()
         .find_map(|i| if let Placed::Lines { path, para, .. } = i { (path.0 == vec![1, row, col, 0]).then(|| para.clone()) } else { None })
         .unwrap()
+}
+
+/// Before Word 2013 layout a cell's text drops widow/orphan control whatever the table's style:
+/// a table with no style at all (no `w:tblStyle`) is still a table.
+#[test]
+fn before_word_2013_layout_cells_of_a_table_without_a_style_drop_widow_control() {
+    for (mode, styled) in
+        [(wordcraft_doc::LEGACY_COMPAT_MODE, true), (wordcraft_doc::LEGACY_COMPAT_MODE, false), (wordcraft_doc::COMPAT_MODE_CURRENT, false)]
+    {
+        let mut d = Document::from_text("before");
+        d.settings.compat_mode = mode;
+        let mut t = Table::new(1, 1, 468.0);
+        if !styled {
+            t.props.style = None;
+        }
+        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("cell", Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        let widow = cell_para(&lay(&d), 0, 0).rp.widow_control;
+        assert_eq!(widow, mode == wordcraft_doc::COMPAT_MODE_CURRENT, "compatibility mode {mode}, table style {styled}");
+    }
+}
+
+/// A layout cache reused after the compatibility mode changes lays the cells' paragraphs out
+/// again: their widow control depends on the mode.
+#[test]
+fn a_reused_layout_cache_follows_a_change_of_compatibility_mode() {
+    let mut d = Document::from_text("before");
+    let mut t = Table::new(1, 1, 468.0);
+    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("cell", Default::default()))];
+    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    let mut cache = LayoutCache::new();
+    d.settings.compat_mode = wordcraft_doc::LEGACY_COMPAT_MODE;
+    assert!(!cell_para(&layout(&d, &mut cache, &LayoutOptions::default()), 0, 0).rp.widow_control);
+    d.settings.compat_mode = wordcraft_doc::COMPAT_MODE_CURRENT;
+    assert!(cell_para(&layout(&d, &mut cache, &LayoutOptions::default()), 0, 0).rp.widow_control);
 }
 
 /// Text in a table cell takes its table style's paragraph and run formatting over the document
