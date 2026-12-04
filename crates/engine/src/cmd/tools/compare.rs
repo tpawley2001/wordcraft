@@ -280,12 +280,12 @@ fn diff_notes(
     }
     for &new_id in &notes.inserted {
         if let Some(part) = doc.parts.get_mut(&new_id) {
-            part.blocks = part.blocks.iter().map(|b| Arc::new(mark_block(b, &|c| c.ins = Some(ctx.ins)))).collect();
+            part.blocks = part.blocks.iter().map(|b| Arc::new(mark_block(b, &|c| c.ins = Some(ctx.ins), &|_| {}))).collect();
         }
     }
     for &orig_id in &notes.deleted {
         if let Some(part) = doc.parts.get_mut(&orig_id) {
-            part.blocks = part.blocks.iter().map(|b| Arc::new(mark_block(b, &|c| c.del = Some(ctx.del)))).collect();
+            part.blocks = part.blocks.iter().map(|b| Arc::new(mark_block(b, &|c| c.del = Some(ctx.del), &|_| {}))).collect();
         }
     }
 }
@@ -450,9 +450,13 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx: 
                                 // text must not remove the break with it.
                                 // An existing deletion is another author's: keep their
                                 // revision stamp instead of re-attributing it to this compare.
-                                let mut gone = mark_block(x, &|c| {
-                                    c.del.get_or_insert(ctx.del);
-                                });
+                                let mut gone = mark_block(
+                                    x,
+                                    &|c| {
+                                        c.del.get_or_insert(ctx.del);
+                                    },
+                                    &|_| {},
+                                );
                                 if let (Block::Para(p), Block::Para(orig)) = (&mut gone, &**x)
                                     && p.section.is_some()
                                 {
@@ -462,8 +466,10 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx: 
                             }
                             if let Some(x) = b {
                                 // The revised side's stamps name revisions of the revised
-                                // document, not this one's: overwrite them.
-                                out.push(Arc::new(mark_block(x, &|c| c.ins = Some(ctx.ins))));
+                                // document, not this one's: overwrite them. A deletion by another
+                                // author on a paragraph mark would remove the inserted paragraph
+                                // on accept, so the mark keeps only this compare's insertion (#6899).
+                                out.push(Arc::new(mark_block(x, &|c| c.ins = Some(ctx.ins), &|c| c.del = None)));
                             }
                         }
                     }
@@ -1663,9 +1669,9 @@ fn block_text(b: &Block, depth: usize) -> String {
 }
 
 /// Returns a copy of `b` with all text runs and paragraph marks across all nested table cells
-/// updated by `f` iteratively, without recursion or depth truncation. A subdocument is returned
-/// unchanged.
-fn mark_block(b: &Block, f: &dyn Fn(&mut CharProps)) -> Block {
+/// updated by `f` iteratively, without recursion or depth truncation; `mark` then updates each
+/// paragraph mark only. A subdocument is returned unchanged.
+fn mark_block(b: &Block, f: &dyn Fn(&mut CharProps), mark: &dyn Fn(&mut CharProps)) -> Block {
     let mut out = b.clone();
     let mut todo = vec![&mut out];
     while let Some(blk) = todo.pop() {
@@ -1674,6 +1680,7 @@ fn mark_block(b: &Block, f: &dyn Fn(&mut CharProps)) -> Block {
                 let len = p.len();
                 let _ = p.format(0, len, f);
                 f(&mut p.mark);
+                mark(&mut p.mark);
                 p.touch();
             }
             Block::Table(t) => {
