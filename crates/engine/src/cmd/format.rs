@@ -1,11 +1,13 @@
 //! Character formatting (Home › Font).
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 use wordcraft_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
 use wordcraft_doc::props::{Border, CharProps, Highlight, Ligatures, NumForm, NumSpacing, Rgb, Shade, TextColor, Underline, VertAlign};
 use wordcraft_doc::resolve::ResolvedChar;
 use wordcraft_doc::styles::{PartSet, TableBands};
-use wordcraft_doc::{InlineObject, PartKind, Path, Pos, RevisionKind, StoryRef};
+use wordcraft_doc::{Document, InlineObject, PartKind, Path, Pos, RevisionKind, StoryRef};
 
 use super::sel_result;
 use super::tools::{is_turkic, lower_char, upper_char};
@@ -1175,6 +1177,20 @@ fn stylistic_set(r: &ResolvedChar) -> Value {
 }
 
 /// What the ribbon shows: the formatting at the selection (mixed values are null).
+/// The common East Asian family shown by the font controls. If a slot has no face, keep
+/// showing the named font. Resolve each theme slot once even for a selection with many runs.
+fn selection_east_asian_font<'a>(doc: &'a Document, runs: &'a [ResolvedChar]) -> Option<&'a str> {
+    let mut themes = HashMap::new();
+    let mut fonts = runs.iter().map(|run| {
+        run.font_ea_theme
+            .and_then(|slot| *themes.entry(slot).or_insert_with(|| wordcraft_layout::para::east_asian_font(doc, run)))
+            .or(run.font_ea.as_deref())
+    });
+    let first = fonts.next().flatten()?;
+    fonts.all(|font| font == Some(first)).then_some(first)
+}
+
+/// What the ribbon shows: the formatting at the selection (mixed values are null).
 pub fn state(s: &Session) -> Value {
     let all = shown(s);
     let script = script_at(s);
@@ -1196,7 +1212,7 @@ pub fn state(s: &Session) -> Value {
     json!({
         "font": font,
         "fontShownAs": shown_as,
-        "fontEastAsia": same(&|r| json!(r.font_ea)),
+        "fontEastAsia": selection_east_asian_font(&s.doc, &all),
         // The script of the text at the caret (or of the whole selection) and the font the Font box
         // shows for it: the East Asian font for CJK text, the complex-script font for Arabic.
         "script": script.name(),
