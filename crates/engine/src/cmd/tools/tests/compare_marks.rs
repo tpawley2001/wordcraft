@@ -97,24 +97,24 @@ fn compare_keeps_another_authors_deletion_stamp() {
 }
 
 #[test]
-fn compare_pins_the_terminal_inserted_paragraph_limitation() {
-    // Characterizes the limitation documented on `mark_block` (compare.rs): resolving a revision
-    // needs a following paragraph, so a paragraph inserted at the very end is rejected but leaves
-    // one empty paragraph behind. Flip this test when the follow-up fix lands.
+fn compare_terminal_inserted_paragraph_resolves_fully() {
+    // A paragraph inserted at the very end is removed whole when rejected, leaving no empty
+    // paragraph behind (#3750; this flips the limitation this test used to pin).
     let mut s = Session::new(Document::from_text("A\nB"));
     s.run("review.compare", &json!({"text": "A\nB\nC"})).unwrap();
     assert_eq!(s.doc.body.len(), 3);
     s.run("review.rejectAll", &json!({})).unwrap();
-    assert_eq!(s.doc.plain_text(StoryRef::Body), "A\nB\n", "the rejected terminal paragraph still leaves a line");
-    assert_eq!(s.doc.body.len(), 3);
-    assert_eq!(empty_paras(&s), 1, "the rejected terminal paragraph is left as one empty paragraph");
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "A\nB");
+    assert_eq!(s.doc.body.len(), 2);
+    assert_eq!(empty_paras(&s), 0, "rejecting a terminal inserted paragraph left an empty paragraph behind");
 }
 
 #[test]
 fn compare_pins_the_terminal_deleted_paragraph_limitation() {
-    // The mirror of `compare_pins_the_terminal_inserted_paragraph_limitation`: a paragraph deleted
-    // from the very end is accepted but still leaves one empty paragraph. Characterizes the
-    // limitation documented on `mark_block` (compare.rs); flip when the follow-up fix lands.
+    // The mirror of `compare_terminal_inserted_paragraph_resolves_fully`: a paragraph deleted
+    // from the very end is accepted but still leaves one empty paragraph, because Compare never
+    // tracks the body's last paragraph mark as deleted (Word can't delete it either; see
+    // compare_deletes_the_mark_of_a_paragraph_deleted_whole).
     let mut s = Session::new(Document::from_text("A\nB\nC"));
     s.run("review.compare", &json!({"text": "A\nB"})).unwrap();
     assert_eq!(s.doc.body.len(), 3);

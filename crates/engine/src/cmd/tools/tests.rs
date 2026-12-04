@@ -3,6 +3,7 @@ use super::*;
 mod compare_deleted;
 mod compare_marks;
 mod compare_stage0;
+mod compare_terminal;
 
 #[test]
 fn compare_marks_changes() {
