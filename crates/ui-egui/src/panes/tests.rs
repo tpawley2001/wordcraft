@@ -1180,3 +1180,74 @@ fn right_clicking_a_style_in_styles_pane_opens_its_menu_without_applying_it() {
     h.run_steps(3);
     assert_eq!(style_at_caret(h.state()), "Heading1", "primary click applies the style");
 }
+
+/// A Navigation pane over just the pane itself, so no status bar or Pages list names a page.
+#[cfg(not(target_arch = "wasm32"))]
+fn nav_only_harness(app: crate::WordApp) -> egui_kittest::Harness<'static, crate::WordApp> {
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(300.0, 600.0)).build_ui_state(
+        |ui, app: &mut crate::WordApp| {
+            // The app's fonts apply from the next frame, so the pane is drawn from then on.
+            if ui.ctx().cumulative_frame_nr() == 0 {
+                crate::theme::install_fonts(ui.ctx());
+            } else {
+                super::nav::nav(app, ui);
+            }
+        },
+        app,
+    );
+    h.run_steps(4);
+    h
+}
+
+/// #3938: pointing at a search result in the Navigation pane shows the page it is on.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn search_results_tell_their_page_on_hover() {
+    use egui_kittest::kittest::Queryable;
+
+    let mut app =
+        crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Kilns fire clay.")), crate::Services::default());
+    app.run("caret.docEnd", serde_json::json!({})).unwrap();
+    for _ in 0..2 {
+        app.run("insert.pageBreak", serde_json::json!({})).unwrap();
+    }
+    app.run("text.insert", serde_json::json!({"text": "Ovens bake bread."})).unwrap();
+    app.run("edit.find", serde_json::json!({"text": "bake"})).unwrap();
+    assert_eq!(app.session.find.results.len(), 1);
+    assert_eq!(app.session.layout().pages.len(), 3);
+    app.ui.nav_tab = "results".into();
+    let mut h = nav_only_harness(app);
+    assert!(h.query_by_label("Page 3").is_none(), "no tip before the pointer is on the result");
+    h.get_by_label_contains("Ovens bake bread.").hover();
+    // Tooltips wait a moment before they show.
+    for _ in 0..40 {
+        h.step();
+    }
+    assert!(h.query_by_label("Page 3").is_some(), "the result found on the third page says so");
+}
+
+/// A header repeats on every page, so a match in one names no page.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_search_result_in_a_header_tells_no_page() {
+    use egui_kittest::kittest::Queryable;
+
+    let mut app =
+        crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Kilns fire clay.")), crate::Services::default());
+    app.run("caret.docEnd", serde_json::json!({})).unwrap();
+    app.run("insert.pageBreak", serde_json::json!({})).unwrap();
+    app.run("insert.header", serde_json::json!({"text": "Ovens bake bread."})).unwrap();
+    app.run("edit.find", serde_json::json!({"text": "bake"})).unwrap();
+    let results = app.session.find_results().to_vec();
+    assert_eq!(results.len(), 1);
+    assert!(matches!(results[0].0.story, wordcraft_doc::StoryRef::Part(_)), "the match is in the header");
+    assert_eq!(app.session.layout().pages.len(), 2);
+    app.ui.nav_tab = "results".into();
+    let mut h = nav_only_harness(app);
+    h.get_by_label_contains("Ovens bake bread.").hover();
+    for _ in 0..40 {
+        h.step();
+    }
+    let paged = h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with("Page "))).count();
+    assert_eq!(paged, 0, "a header match has no page tip");
+}
