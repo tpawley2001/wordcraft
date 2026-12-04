@@ -14,7 +14,8 @@ use super::{
 /// `w:titlePg`, go on): the section at the top of the page starts on it, its first block being the
 /// first body content there and not continued from the page before. A section that starts part-way
 /// down a page (a Continuous break) has no first page of its own: the next page is an ordinary
-/// one, as Word prints it. A section starting at the top of a page still the previous section's
+/// one, as Word prints it; one whose first paragraph begins part-way down a page and runs over is
+/// treated the same way (inferred, not measured separately in Word). A section starting at the top of a page still the previous section's
 /// (a page break, then that section's empty closing mark) has its first page on its first own page.
 pub(crate) fn starts_section(pages: &[Page], i: usize, sections: &[(usize, &SectionProps)]) -> bool {
     let Some(page) = pages.get(i) else { return false };
