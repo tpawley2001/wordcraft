@@ -16,6 +16,9 @@ pub(crate) struct Key {
     pub(crate) table: u64,
     pub(crate) notes: u64,
     pub(crate) excl: u64,
+    /// The space before the paragraph layout applied above it, which a Top-and-Bottom object in
+    /// it is laid out again below ([`crate::para::ParaEnv::space_before`]).
+    pub(crate) space_before: u32,
     pub(crate) eq: u32,
     pub(crate) read_spacing: Option<u32>,
     /// Immersive Reader's Text Spacing.

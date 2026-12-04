@@ -445,7 +445,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // Laid out again below (in a frame, around floats): each time from the same
                 // equation number, so its numbered equations count once.
                 let eq_start = ctx.eq_count;
-                let mut pl = ctx.para_labelled(laid, width, table, &[], label.clone());
+                let mut pl = ctx.para_labelled(laid, width, table, &[], 0.0, label.clone());
                 // The paragraph a cell needs after a table (ECMA-376 Part 1 §17.4.66): when it is
                 // the cell's last block, empty and right after an in-flow nested table, Word gives
                 // it no room at all, whatever its mark, spacing or borders (measured in Word's
@@ -464,7 +464,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                     let fw = fr.w.unwrap_or_else(|| natural_width(&pl)).clamp(1.0, 1584.0);
                     let pf = if (fw - width).abs() > 0.01 {
                         ctx.eq_count = eq_start;
-                        ctx.para_labelled(laid, fw, table, &[], label)
+                        ctx.para_labelled(laid, fw, table, &[], 0.0, label)
                     } else {
                         pl
                     };
@@ -530,7 +530,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // Paragraph-relative floats start above the effective space before, as in the
                 // body path. Keep text and wrap exclusions relative to the text's actual top.
                 let para_top = y;
-                y += if i == 0 { before } else { before.max(0.0) };
+                let applied = if i == 0 { before } else { before.max(0.0) };
+                y += applied;
                 // Floating objects anchored here: place them, then wrap the text around them.
                 // One left out of the layout (hidden, or deleted in the final text) takes no room.
                 let mut floats = HashMap::new();
@@ -625,11 +626,11 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         }
                         floats.insert(oi, r);
                     }
-                    let rel = rel_exclusions(&excl, 0.0, y);
+                    let rel = rel_exclusions(&excl, 0.0, y, applied);
                     // Laid out again when there is anything to wrap around, or was before.
                     if !rel.is_empty() || relaid {
                         ctx.eq_count = eq_start;
-                        pl = ctx.para_labelled(p, width, table, &rel, label.clone());
+                        pl = ctx.para_labelled(p, width, table, &rel, applied, label.clone());
                         relaid = true;
                     }
                     let room = if above { 0.0 } else { Edges::own(&pl, 0, pl.lines.len()).top };

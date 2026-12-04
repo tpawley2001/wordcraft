@@ -28,6 +28,9 @@ struct Breaker<'e> {
     /// The paragraph's text, which the clusters' byte ranges index.
     text: &'e str,
     rp: wordcraft_doc::resolve::ResolvedPara,
+    /// The space before the paragraph that the flow laid out above it, which a Top-and-Bottom
+    /// object in it is laid out again below (see [`ParaEnv::space_before`]).
+    space_before: f32,
     mark_style: u32,
     /// The last line ends with an inline embedded object reaching past its right edge: the
     /// paragraph mark goes to a line of its own (see [`overflowing_ole_object_ends`]).
@@ -449,6 +452,7 @@ impl<'e> Breaker<'e> {
             // Exact spacing fixes the table-contact boundary even when the mark has other metrics.
             // Keep the existing estimate for shapes and for non-exact spacing.
             table_h: if let LineSpacing::Exactly(h) = rp.line_spacing { h } else { est_h },
+            space_before: env.space_before,
             rp,
             first_x0: None,
             hcache: Vec::new(),
@@ -599,13 +603,16 @@ impl<'e> Breaker<'e> {
         loop {
             let lo = self.row_left(pl);
             // A Top-and-Bottom object ending in the paragraph's space before (or reaching into
-            // its first line) is a block the first line starts below, with the space before laid
-            // out again under it (#7143). Exclusions are relative to the first line, so look one
-            // space-before band above it; objects further up (the previous paragraph's space
-            // after) fall outside the band and take no room.
-            if self.first && self.rp.space_before > 0.0 {
-                let before = self.rp.space_before;
-                let band = (self.top - before, self.est_h + before, self.table_h + before);
+            // its first line) is a block the first line starts below, with that space before
+            // laid out again under it (#7143). Exclusions are relative to the first line's
+            // original top (0), so the band stays anchored there (`[-before, est_h]`) even after
+            // `row_spans` or `skip_row` moves `self.top` down past a side-wrapping object (#8614):
+            // only the space the flow actually laid out above 0 holds a space-before obstruction.
+            // An object above a gap that collapsing, contextual spacing or a page top removed
+            // takes no room, while the part of a merged gap that was laid out still does.
+            if self.first && self.space_before > 0.0 {
+                let before = self.space_before;
+                let band = (-before, self.est_h + before, self.table_h + before);
                 if let Some(below) = self
                     .exclusions
                     .iter()

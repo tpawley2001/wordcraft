@@ -167,7 +167,7 @@ fn mark_under_break(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         return false;
     };
     let _counted = ctx.next_label(p);
-    let pl = ctx.para_labelled(p, spot.w, None, &[], None);
+    let pl = ctx.para_labelled(p, spot.w, None, &[], 0.0, None);
     let x = spot.x + mirror_shift(ctx, &pl.rp, spot.number, false);
     let mut items = Vec::new();
     push_para(&mut items, (StoryRef::Body, &[block as u32]), &pl, (0, pl.lines.len()), (x, y), spot.w, Edges::default());
@@ -294,6 +294,10 @@ struct Flow<'a> {
     list: Option<u32>,
     /// Where it was expected to start; floats anchored here are placed again if it starts elsewhere.
     guess: f32,
+    /// The space before it that its layout (`pl`) was broken with: the declared space before
+    /// until the flow settles what it really lays out, then that, so a later relay keeps a
+    /// Top-and-Bottom object in it pushing the first line to the same place.
+    space_applied: f32,
     excl_mark: usize,
     /// Where its automatic equation numbers start: each layout of it again counts from here.
     eq_start: u32,
@@ -369,6 +373,7 @@ impl<'a> Flow<'a> {
             label,
             list,
             guess,
+            space_applied: space_before,
             excl_mark,
             eq_start,
             float_rects,
@@ -411,6 +416,7 @@ impl<'a> Flow<'a> {
         });
         (self.float_rects, self.pl, self.rel) = (rects, pl, rel);
         self.late = LateFloats::new(&late, split_mark(&ctx.doc.settings));
+        self.space_applied = before;
         (self.laid_page, self.laid_width, self.lay_w) = (pb.number, pb.col_w(), pb.col_w());
         self.strips.clear();
     }
@@ -834,8 +840,8 @@ impl<'a> Flow<'a> {
     /// Lay the paragraph out again for `width` around the wrap areas `rel`, with its fields on
     /// their pages.
     fn relay_at(&mut self, ctx: &mut Ctx, width: f32, rel: &[para::Exclusion]) -> Arc<ParaLayout> {
-        let (p, eq_start, label) = (self.p, self.eq_start, &self.label);
-        with_page_map(ctx, &mut self.page_map, |ctx| again(ctx, eq_start, |ctx| ctx.para_labelled(p, width, None, rel, label.clone())))
+        let (p, eq_start, label, space_before) = (self.p, self.eq_start, &self.label, self.space_applied);
+        with_page_map(ctx, &mut self.page_map, |ctx| again(ctx, eq_start, |ctx| ctx.para_labelled(p, width, None, rel, space_before, label.clone())))
     }
 
     /// Page fields in the lines going onto a new page show that page's number: lay the
@@ -1445,6 +1451,7 @@ impl<'a> Flow<'a> {
             (self.laid_page, self.laid_width, self.lay_w) = (pb.number, pb.col_w(), pb.col_w());
             self.strips.clear();
             self.anchor_y = y0;
+            self.space_applied = 0.0;
             self.l0 = k;
         }
     }
@@ -2073,7 +2080,7 @@ pub(crate) fn place_outline_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragr
     let width = (pb.col_w() - indent - symbol).max(72.0);
     let q = outline::outline_para(ctx.doc, p, o.view.plain);
     ctx.fields.page = pb.number;
-    let pl = ctx.para_labelled(&q, width, None, &[], label);
+    let pl = ctx.para_labelled(&q, width, None, &[], 0.0, label);
     pb.y += pl.rp.space_before.max(0.0);
     let n = pl.lines.len();
     let l1 = if o.view.first_line_only && level >= outline::BODY { n.min(1) } else { n };
@@ -2480,6 +2487,7 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
                 typing_word: None,
                 numeral: ctx.opts.numeral,
                 exclusions: &[],
+                space_before: 0.0,
                 eq_number: ctx.eq_count,
                 read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
                 text_spacing: ctx.opts.view == ViewMode::Read && ctx.opts.read_text_spacing,
