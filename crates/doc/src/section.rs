@@ -296,7 +296,7 @@ impl NumFormat {
     /// Format `n` (1-based). Formats WordCraft doesn't draw yet (`hebrew1`, `hindiNumbers`) show
     /// decimal, as do the text amounts and half-width decimal (as Word shows them in a list) and
     /// values past a sequence's end (the 21st item of ①…⑳). Thai numbers are the decimal number
-    /// in Thai digits (๑, ๒ … ๑๐); `hex` is upper-case hexadecimal.
+    /// in Thai digits (๑, ๒ … ๑๐); `hex` is upper-case hexadecimal up to FFFF and empty past it.
     pub fn format(self, n: u32) -> String {
         use crate::cjk_numbers as cjk;
         match self {
@@ -317,6 +317,8 @@ impl NumFormat {
             NumFormat::ThaiLetters => scripts::thai_letters(n),
             NumFormat::ThaiCounting => scripts::thai_counting(n),
             NumFormat::VietnameseCounting => scripts::vietnamese_counting(n),
+            // Word writes nothing for a hexadecimal number past 65,535 (FFFF).
+            NumFormat::Hex if n > 0xFFFF => String::new(),
             NumFormat::Hex => format!("{n:X}"),
             NumFormat::Ordinal => format!("{n}{}", ordinal_suffix(n)),
             NumFormat::CardinalText => list_text(n, cardinal_text),
@@ -1232,6 +1234,7 @@ mod tests {
             NumFormat::KoreanCounting,
             NumFormat::KoreanDigital2,
             NumFormat::KoreanLegal,
+            NumFormat::Hex,
         ];
         for f in NumFormat::ALL {
             assert_eq!(NumFormat::from_ooxml(f.ooxml()), f, "{f:?} round-trips");
