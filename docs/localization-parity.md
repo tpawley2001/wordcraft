@@ -241,9 +241,9 @@ the ends of the text, so `1/.5` and `1,250.50/2` are not read as balboa amounts.
 
 Date fields (DATE, TIME, CREATEDATE, SAVEDATE, PRINTDATE, QUOTE, MERGEFIELD `\@` and Insert ›
 Date & Time) write month and weekday names in the field's language: English, Portuguese, French,
-Spanish, Dutch, Swedish, Polish, Russian, Turkish, Danish, Norwegian, Finnish and Hungarian
-([#7652](https://github.com/storytold/wordcraft/issues/7652)), with Word's own short forms for
-`MMM`/`ddd` (`janv.`, `mrt`, `szept.`), the genitive month after a day number in Polish and Russian
+Spanish, Dutch, Swedish, Polish, Russian, Turkish, Danish, Norwegian, Finnish, Hungarian
+([#7652](https://github.com/storytold/wordcraft/issues/7652)) and German (`Jänner` in `de-AT`), with Word's own short forms for
+`MMM`/`ddd` (`janv.`, `mrt`, `szept.`, `Mrz`, `So`), the genitive month after a day number in Polish and Russian
 (`5 marca`, `5 марта`) and each language's picture for a DATE without `\@` (`25/11/2026`,
 `2026-11-25`, `2026. 11. 25.`), as measured in Word 16.0. Other languages use English names.
 A DATE without `\@` also follows the text's region (`en-GB` and `it` `25/11/2026`, `de`, `cs` and
@@ -411,3 +411,4 @@ WordCraft keeps 2,54 cm).
 | 2026-11-25 | minor | CREATEDATE, SAVEDATE and PRINTDATE without a picture show the date and time in the field's language (`de` `05.03.2026 13:07:00`, `ja` `2026/03/05 13:07:00`; all showed `3/5/2026 1:07:00 PM`), as measured in Word |
 | 2026-11-25 | minor | AM/PM and a TIME field without a picture follow the text's region too (none in German and Italian, `AM` in Swiss German, French and Italian, `a. m.` in Mexican Spanish, `dop.`/`odp.` in Czech, Hebrew and Arabic designators, `午前11時44分` in Japanese), as measured in Word (#7652) |
 | 2026-11-25 | minor | CREATEDATE, SAVEDATE and PRINTDATE without a picture follow the text's region and nine more languages (`en-AU`, `en-CA`, `fr-CA`, `fr-BE`, `zh-TW`, Croatian, Serbian, Bulgarian, Vietnamese, ...), as measured in Word |
+| 2026-12-04 | minor | German date fields write German month and weekday names, with Word's short forms (`Mrz`, two-letter weekdays) and `Jänner`/`Jän` in Austrian German (`de-AT`) (#7146) |
