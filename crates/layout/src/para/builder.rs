@@ -679,14 +679,14 @@ impl<'a> Builder<'a> {
                 let g0 = self.glyphs.len() as u32;
                 let mut adv = 0.0f32;
                 // What kerning added to the last glyph's advance: its pair with the next glyph.
-                let mut kern = 0.0f32;
+                let mut kern: Option<f32> = None;
                 while let Some(g) = shaped.get(gi) {
                     if g.cluster >= ge {
                         break;
                     }
                     self.glyphs.push(Glyph { gid: g.gid, dx: adv + g.x_offset as f32 * k * hscale, dy: g.y_offset as f32 * k });
                     adv += g.x_advance as f32 * k * hscale;
-                    kern = if rc.kerned() && !key.rtl { pair_with_next(g, st.face.advance(g.gid)) * k * hscale } else { 0.0 };
+                    kern = (rc.kerned() && !key.rtl).then(|| pair_with_next(g, st.face.advance(g.gid)) * k * hscale);
                     gi += 1;
                 }
                 let s = shape_text.get(gs..ge).unwrap_or("");
@@ -720,7 +720,7 @@ impl<'a> Builder<'a> {
                     .or_else(|| arabic_advance(&arabic, gs, ge, st.size * hscale))
                     .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten());
                 // An advance set from Word's own widths holds no kerning from the shaper.
-                let kern = if set_adv.is_none() && kind == ClKind::Text && g1 == g0 + 1 { kern } else { 0.0 };
+                let kern = kern.filter(|_| set_adv.is_none() && kind == ClKind::Text && g1 == g0 + 1).unwrap_or(0.0);
                 let adv = set_adv.unwrap_or(adv);
                 let adv = if kind == ClKind::Marker {
                     0.0
