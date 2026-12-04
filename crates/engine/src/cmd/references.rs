@@ -38,7 +38,7 @@ use fields::caption;
 use fields::output_fields_with;
 pub use fields::{
     BOOKMARK_SELF_REFERENCE, CHAPTER_SEPARATORS, NO_BOOKMARK_NAME, OutputContext, REFERENCE_NOT_FOUND, has_dirty_fields, output_fields,
-    output_fields_in, refresh_date_fields, seq_format, update_fields, update_fields_after_insert, update_fields_in, update_seq,
+    output_fields_in, page_if_fields, refresh_date_fields, seq_format, update_fields, update_fields_after_insert, update_fields_in, update_seq,
 };
 pub(crate) use includetext::{include_text, update_source};
 pub(crate) use link::update_link_at;

@@ -188,9 +188,10 @@ fn docx_package(document: &str) -> Vec<u8> {
 }
 
 /// #6771: a `= 1 + 1` field stored as "3" and marked `w:dirty` reads "2" after a plain
-/// conversion, as Word prints it; the same field without the mark keeps its stored "3".
+/// conversion, as Word prints it; so does the same field without the mark beside it, since one
+/// dirty field makes Word update every field of the document (Word for Microsoft 365, measured).
 #[test]
-fn convert_updates_a_dirty_formula_and_keeps_a_clean_one() {
+fn convert_updates_a_dirty_formula_and_a_clean_one_beside_it() {
     let dir = std::env::temp_dir().join(format!("wc-convert-dirty-formula-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let field = |dirty: &str| {
@@ -210,6 +211,6 @@ fn convert_updates_a_dirty_formula_and_keeps_a_clean_one() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let text = std::fs::read_to_string(&output).unwrap();
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    assert_eq!(lines, ["R = 2", "R = 3"], "the dirty field updated, the other kept: {text:?}");
+    assert_eq!(lines, ["R = 2", "R = 2"], "both updated, as one dirty field updates all: {text:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }

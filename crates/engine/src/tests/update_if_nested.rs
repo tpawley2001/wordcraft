@@ -1,7 +1,10 @@
 //! Update Field works out the fields nested in an IF or COMPARE condition before comparing, as
 //! Word does (Word for Microsoft 365, updating a document whose fields are all marked dirty):
 //! a formula, PAGE, NUMPAGES and DOCVARIABLE give their fresh results, not their stored ones.
-//! Output without an update keeps comparing the stored text.
+//! Output without an update keeps comparing the stored text of a nested formula, DOCVARIABLE or
+//! DOCPROPERTY, but a nested PAGE, NUMPAGES or SECTIONPAGES gives its value on the IF's page, as a
+//! PAGE field shows its page (Word for Microsoft 365, a document with no field marked dirty).
+//! After an update, output compares the nested results the update gave.
 
 use wordcraft_doc::para::{CodeParas, NestedCode, code_hash};
 use wordcraft_doc::{CharProps, Document, InlineObject, StoryRef};
@@ -77,17 +80,43 @@ fn nested_missing_docvariable_does_not_compare_its_stale_text() {
     assert_eq!(updated(f), "VAR_OTHER");
 }
 
+/// What output (PDF export, printing) shows for the first body field of `doc`.
+fn output_of(doc: &Document) -> String {
+    result_of(&output_fields(doc).unwrap_or_else(|| doc.clone()))
+}
+
 #[test]
-fn output_without_an_update_keeps_the_stored_branch() {
-    let mut doc = doc_with(field(r#"IF 2 = 1 "PAGE_ONE" "PAGE_OTHER""#, "2", " PAGE ", "PAGE_OTHER", false));
-    // A field after it, so the IF is not the body's last field (which output never refreshes).
+fn output_without_an_update_uses_the_live_page() {
+    // The IF is the body's only (so its last) field: the page still decides.
+    let doc = doc_with(field(r#"IF 2 = 1 "PAGE_ONE" "PAGE_OTHER""#, "2", " PAGE ", "PAGE_OTHER", false));
+    assert_eq!(output_of(&doc), "PAGE_ONE");
+    let doc = doc_with(field(r#"IF 9 = 1 "ONE" "MORE""#, "9", " NUMPAGES ", "MORE", false));
+    assert_eq!(output_of(&doc), "ONE");
+    // The document itself keeps its stored result.
+    assert_eq!(result_of(&doc), "MORE");
+}
+
+#[test]
+fn output_without_an_update_keeps_a_nested_formula_stored_text() {
+    let mut doc = doc_with(field(r#"IF 3 = 2 "F_TRUE" "F_FALSE""#, "3", " = 1 + 1 ", "F_FALSE", false));
+    // A PAGE field after it makes output refresh the body's IF fields.
     let path = doc.para_paths(StoryRef::Body).remove(0);
-    let seq = InlineObject::Field { instr: "SEQ fig".into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
+    let page = InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
     let para = doc.para_mut(StoryRef::Body, &path).unwrap();
     let end = para.len();
-    para.insert_object(end, seq, &CharProps::default()).unwrap();
-    let out = output_fields(&doc).unwrap_or_else(|| doc.clone());
-    assert_eq!(result_of(&out), "PAGE_OTHER");
+    para.insert_object(end, page, &CharProps::default()).unwrap();
+    assert_eq!(output_of(&doc), "F_FALSE");
+    // After an update output compares the formula's new result, not its old stored text.
+    let mut s = Session::new(doc);
+    update_fields(&mut s).unwrap();
+    assert_eq!(result_of(&s.doc), "F_TRUE");
+    assert_eq!(output_of(&s.doc), "F_TRUE");
+}
+
+#[test]
+fn a_locked_if_over_the_page_keeps_its_result_in_output() {
+    let doc = doc_with(field(r#"IF 2 = 1 "PAGE_ONE" "PAGE_OTHER""#, "2", " PAGE ", "PAGE_OTHER", true));
+    assert_eq!(output_of(&doc), "PAGE_OTHER");
 }
 
 #[test]
