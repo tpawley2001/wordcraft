@@ -513,7 +513,8 @@ impl<'a> Shaped<'a> {
             // A picture wider than the line keeps its size, as in Word: it runs past
             // the margin and the page edge clips it (in a text box, the box's edge: #2459).
             let maxw = (env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(18.0);
-            let h = env.fitted.iter().find(|(i, _)| *i == k).map_or(saved_h, |(_, h)| *h);
+            let fitted = env.fitted.iter().find(|(i, _)| *i == k).map(|(_, h)| *h);
+            let h = fitted.unwrap_or(saved_h);
             // A horizontal rule takes its whole line; display draws it at its share. Measured for
             // a table column (an unbounded line) a share of its line asks for no width, following
             // the column rather than widening it; one of its own width asks for that.
@@ -525,6 +526,12 @@ impl<'a> Shaped<'a> {
                 },
                 _ => w,
             };
+            // Word keeps the height in whole twips and drops the rest of the EMUs: 2007874 EMU
+            // (3161.99tw) is drawn 158.05pt high, and only that has to fit above the bottom margin
+            // (Word for Mac and Windows). Back to whole EMUs first: f32 points keep them to the EMU
+            // for pictures up to a page high. A shape resized to fit its text keeps the height
+            // layout gave it: no saved EMUs to drop.
+            let h = if fitted.is_some() { h } else { (((h as f64 * 12_700.0).round() / 635.0).floor() / 20.0) as f32 };
             let (w, h) = (w.clamp(1.0, 4000.0), h.clamp(1.0, 4000.0));
             // The line makes room for effects (shadows) around the picture too, and
             // for a rotated one's bounds, as Word does.

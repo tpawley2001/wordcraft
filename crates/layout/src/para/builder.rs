@@ -323,11 +323,16 @@ impl<'a> Builder<'a> {
                 }
             }
             None => {
+                // A character Times New Roman or its metric twin lacks: the twin lacks more than
+                // Times New Roman ("‒", "₽" in Liberation Serif), so the line is as tall as the
+                // run's font, as with Times New Roman in Word, not as the taller fallback. East
+                // Asian text keeps its face's height.
+                let metrics = if face_override.is_some() && is_times_twin(&r.face.family) && !face.is_east_asian() { r.face } else { face };
                 // Without leading, the line loses the part of its gap outside the font's Windows
                 // cell.
                 let (a, d) =
-                    if !leading { wordcraft_fonts::word::line_metrics_no_leading(&face) } else { wordcraft_fonts::word::line_metrics(&face) };
-                let k = f64::from(line_size) / face.upem.max(1.0);
+                    if !leading { wordcraft_fonts::word::line_metrics_no_leading(&metrics) } else { wordcraft_fonts::word::line_metrics(&metrics) };
+                let k = f64::from(line_size) / metrics.upem.max(1.0);
                 (a * k, d * k)
             }
         };
@@ -1522,6 +1527,11 @@ pub(crate) fn left_out(doc: &Document, rc: &ResolvedChar, show_hidden: bool, hid
 }
 
 /// `font` names Courier New (its first non-empty family).
+/// Times New Roman or one of its metric twins.
+fn is_times_twin(family: &str) -> bool {
+    ["Times New Roman", "Liberation Serif", "Tinos"].iter().any(|f| family.eq_ignore_ascii_case(f))
+}
+
 fn is_courier_new(font: &str) -> bool {
     font.split(';').map(str::trim).find(|f| !f.is_empty()).is_some_and(|f| f.eq_ignore_ascii_case("courier new"))
 }
