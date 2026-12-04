@@ -942,6 +942,7 @@ impl<'e> Breaker<'e> {
             unshifted_desc: 0.0,
             unmarked_desc: 0.0,
             unroomed_asc: 0.0,
+            single: 0.0,
         };
         let mut any = false;
         let dropped = pl.drop_cap.map_or(0, |d| d.0);
@@ -1023,6 +1024,7 @@ impl<'e> Breaker<'e> {
             let (ua, ud) = plain.unwrap_or((fa.unwrap_or(a), fd.unwrap_or(d)));
             ex.unshifted_asc = ex.unshifted_asc.max(ua);
             ex.unshifted_desc = ex.unshifted_desc.max(ud);
+            ex.single = ex.single.max(ua + ud);
             any = true;
             // Text needs its descent below the line; so do inline math (an object with its own
             // descent) and a check box. A line break ending the line is no text.
@@ -1075,6 +1077,7 @@ impl<'e> Breaker<'e> {
             unshifted_desc,
             unmarked_desc,
             unroomed_asc,
+            single,
         } = self.extents(pl, range);
         // Room for dots below the text and a run border's room above and below are added once:
         // multiple spacing doesn't scale them, as it doesn't scale the room for marks above (Word
@@ -1188,8 +1191,13 @@ impl<'e> Breaker<'e> {
                 // Position grows the single-spacing box once, and so does the room for dots below
                 // the text; only the rest of the text gets the extra spacing. Below single
                 // spacing the text without the dots' room is compressed.
+                // The extra is a multiple of the tallest of the line's runs, not of the line: a
+                // line mixing fonts is as much taller as its runs' extents make it, once (Word for
+                // Mac and Windows: 10 pt Times New Roman with 10 pt Courier New at 1.5 and double
+                // spacing).
                 let scaled = text_natural - mark_below;
-                let extra = (m - 1.0).max(0.0) * (unshifted - mark_below).max(0.0);
+                let leading = if single > 0.0 && !pictures_alone && !label_floor { single.min(unshifted) } else { unshifted };
+                let extra = (m - 1.0).max(0.0) * (leading - mark_below).max(0.0);
                 ((scaled * m.min(1.0) + mark_below + extra + label_extra).max(text_pictures + extra), None)
             }
             // A list label's font is a floor, as with multiple spacing (unmeasured for at-least).
@@ -1478,6 +1486,9 @@ struct Extents {
     unmarked_desc: f32,
     /// The ascent without a run border's room (`StyleRun::border_room`).
     unroomed_asc: f32,
+    /// The tallest of its runs' own heights (ascent plus descent, without `w:position`): the
+    /// multiple's leading.
+    single: f32,
 }
 
 /// A line's height and baseline, and the extent of its text.
