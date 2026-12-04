@@ -23072,6 +23072,12 @@ fn header_wrap_rechecks_top() {
                 assert!(beside, "{label}: square wrapping must place a line beside the header picture");
             }
         }
+        // A Top-and-Bottom object counts only within the space before really laid out above the
+        // paragraph (upstream's `top_and_bottom_float_in_space_before_not_laid_out_takes_no_room`),
+        // so there the collapsed pair may lay out differently; it must still clear the header.
+        if wrap == Wrap::TopAndBottom {
+            continue;
+        }
         assert_eq!(a.len(), b.len(), "{wrap:?}: identical final spacing must break identically");
         for (a, b) in a.iter().zip(&b) {
             assert!(
