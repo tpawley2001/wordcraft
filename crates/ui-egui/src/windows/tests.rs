@@ -715,9 +715,9 @@ fn quit_command_asks_about_each_unsaved_document() {
     a.run("text.insert", json!({"text": "Two"})).unwrap();
     frames(&ctx, &mut a, 2);
     a.run("ui.quit", json!({})).unwrap();
-    assert_eq!(prompt(&a).as_deref(), Some("saveChanges"));
+    assert_eq!(prompt(&a), Some("saveChanges"));
     a.run("ui.saveChanges", json!({"answer": "dontSave"})).unwrap();
-    assert_eq!(prompt(&a).as_deref(), Some("saveChanges"), "the other document asks too");
+    assert_eq!(prompt(&a), Some("saveChanges"), "the other document asks too");
     assert!(!a.quit_requested);
     a.run("ui.saveChanges", json!({"answer": "dontSave"})).unwrap();
     assert!(a.quit_requested);
