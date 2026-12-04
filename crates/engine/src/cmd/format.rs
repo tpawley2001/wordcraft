@@ -385,10 +385,15 @@ fn resolved_with(s: &Session, edit: Option<&dyn Fn(&mut CharProps)>) -> Vec<Reso
     out
 }
 
-/// Whether a toggle with no explicit `value` turns its property on: not every target character
-/// has it yet. At a caret inside a word that is what the button shows: the character before
-/// the caret ([`shown`]), though the whole word is formatted.
+/// Whether a toggle with no explicit `value` turns its property on. A selection follows its first
+/// character in document order, as Word does: one that starts formatted loses the format, all of
+/// it (#6516). At a caret it is on unless every target character has it: inside a word that is
+/// what the button shows, the character before the caret ([`shown`]), though the whole word is
+/// formatted.
 fn turns_on(s: &Session, has: &dyn Fn(&ResolvedChar) -> bool) -> bool {
+    if !s.sel.is_collapsed() || selected_text_box(s).is_some() || column_rows(s).is_some() {
+        return !resolved(s).first().is_some_and(has);
+    }
     !shown(s).iter().all(has)
 }
 
