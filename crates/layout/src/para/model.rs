@@ -333,6 +333,9 @@ pub struct Cluster {
     /// line. `obj_h`/`obj_d` hold the run's full-size line ascent and descent there, so the line
     /// keeps its normal height; the line cannot break inside the cluster.
     pub warichu: bool,
+    /// The kerning between this cluster and the next (part of `adv`, usually negative): a line
+    /// that ends between them lays the cluster out without it.
+    pub kern: f32,
 }
 
 /// What a cluster is to a number after a decimal tab: a number starts at a digit and goes on

@@ -185,6 +185,7 @@ mod left_tab_past_indent;
 mod legacy_font_effects;
 mod legacy_pct_aligned;
 mod ligature;
+mod line_end_kern;
 mod line_numbers_header_style;
 mod line_numbers_rtl_frame;
 mod line_numbers_section_mark;
@@ -1687,6 +1688,7 @@ fn word_cluster(kind: para::ClKind, adv: f32, break_after: bool) -> para::Cluste
         dot: false,
         num: para::NumPart::None,
         warichu: false,
+        kern: 0.0,
     }
 }
 

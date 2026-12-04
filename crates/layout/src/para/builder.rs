@@ -678,12 +678,15 @@ impl<'a> Builder<'a> {
                 let ge = bounds.get(bi + 1).copied().unwrap_or(shape_text.len());
                 let g0 = self.glyphs.len() as u32;
                 let mut adv = 0.0f32;
+                // What kerning added to the last glyph's advance: its pair with the next glyph.
+                let mut kern = 0.0f32;
                 while let Some(g) = shaped.get(gi) {
                     if g.cluster >= ge {
                         break;
                     }
                     self.glyphs.push(Glyph { gid: g.gid, dx: adv + g.x_offset as f32 * k * hscale, dy: g.y_offset as f32 * k });
                     adv += g.x_advance as f32 * k * hscale;
+                    kern = if rc.kerned() && !key.rtl { pair_with_next(g, st.face.advance(g.gid)) * k * hscale } else { 0.0 };
                     gi += 1;
                 }
                 let s = shape_text.get(gs..ge).unwrap_or("");
@@ -711,12 +714,14 @@ impl<'a> Builder<'a> {
                 let hint_adv = hint_widths
                     .filter(|_| !key.complex && st.size.is_finite() && st.size > 0.0)
                     .and_then(|f| self.ea_hint_advance(f, s, map, rc, st.size * hscale, g0));
-                let adv = boxed
+                let set_adv = boxed
                     .or(sym_adv)
                     .or(hint_adv)
                     .or_else(|| arabic_advance(&arabic, gs, ge, st.size * hscale))
-                    .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten())
-                    .unwrap_or(adv);
+                    .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten());
+                // An advance set from Word's own widths holds no kerning from the shaper.
+                let kern = if set_adv.is_none() && kind == ClKind::Text && g1 == g0 + 1 { kern } else { 0.0 };
+                let adv = set_adv.unwrap_or(adv);
                 let adv = if kind == ClKind::Marker {
                     0.0
                 } else {
@@ -736,6 +741,7 @@ impl<'a> Builder<'a> {
                     dot: s == ".",
                     num: NumPart::of(s),
                     warichu: false,
+                    kern,
                 });
             }
             if matches!(dir, Dir::Para) {
@@ -957,6 +963,13 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
+            // The ligature glyph's kerning pair with the following glyph belongs after its last
+            // letter, not on the head inside the ligature (#8618).
+            if let Some((head, rest)) = self.clusters.get_mut(i..=i + n).and_then(|cs| cs.split_first_mut())
+                && let Some(last) = rest.last_mut()
+            {
+                last.kern = std::mem::take(&mut head.kern);
+            }
             i += n + 1;
         }
     }
@@ -1046,6 +1059,7 @@ impl<'a> Builder<'a> {
                 dot: false,
                 num: NumPart::None,
                 warichu: false,
+                kern: 0.0,
             });
             return;
         };
@@ -1111,6 +1125,7 @@ impl<'a> Builder<'a> {
             dot: false,
             num: NumPart::None,
             warichu: false,
+            kern: 0.0,
         });
     }
 
@@ -1279,6 +1294,7 @@ impl<'a> Builder<'a> {
             dot: false,
             num: NumPart::None,
             warichu: true,
+            kern: 0.0,
         });
         true
     }
@@ -1352,6 +1368,7 @@ impl<'a> Builder<'a> {
             dot: false,
             num: NumPart::None,
             warichu: false,
+            kern: 0.0,
         });
         Some(k)
     }
@@ -1576,6 +1593,15 @@ fn arabic_advance(chars: &[(usize, Option<f64>)], gs: usize, ge: usize, em: f32)
 /// ([`crate::display::missing_font_width`]).
 fn has_missing_widths(family: &str, bold: bool, italic: bool) -> bool {
     ('!'..='~').any(|c| crate::display::missing_font_width(family, bold, italic, c).is_some())
+}
+
+/// What kerning added to a glyph's advance (in font units) for its pair with the next glyph. An
+/// old-style `kern` table's pair is split between its two glyphs, the second's half in its advance
+/// and its offset alike: that half is the pair with the glyph before, which stays on the line.
+fn pair_with_next(g: &wordcraft_fonts::ShapedGlyph, plain_advance: f64) -> f32 {
+    let added = g.x_advance as f32 - plain_advance as f32;
+    let before = if added != 0.0 { g.x_offset as f32 } else { 0.0 };
+    added - before
 }
 
 #[cfg(test)]

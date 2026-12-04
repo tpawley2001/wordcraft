@@ -156,6 +156,7 @@ fn clusters(pattern: &str) -> Vec<para::Cluster> {
                 dot: false,
                 num: crate::para::NumPart::None,
                 warichu: false,
+                kern: 0.0,
             }
         })
         .collect()

@@ -79,6 +79,7 @@ impl Slot {
             dot: false,
             num: NumPart::None,
             warichu: false,
+            kern: 0.0,
         }
     }
 }
