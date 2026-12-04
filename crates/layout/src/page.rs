@@ -132,6 +132,9 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) early: &'a EarlyFloats,
     /// ... and how many of the current page's `excl` they are (its first ones).
     pub(crate) seeded: usize,
+    /// The wrap areas of the page-anchored body text frames on the current page. Text at the top
+    /// of a column that one of them reaches into gains room by moving on.
+    pub(crate) framed: Vec<Rect>,
     /// No layout pass follows for floats found above their anchors: each is kept clear of the
     /// text laid out before it ([`settle_early`]).
     pub(crate) settle: bool,
@@ -646,6 +649,7 @@ impl PageBuilder<'_> {
             }
         }
         self.seeded = self.excl.len();
+        self.framed.clear();
         self.float_tables.clear();
         if self.sect.line_numbers.as_ref().is_some_and(|l| l.restart == wordcraft_doc::section::LineNumberRestart::Page) {
             self.line_no = 0;
@@ -829,8 +833,26 @@ impl PageBuilder<'_> {
     /// At the top with nothing above on this page, so moving on gains no room. A continuous
     /// section starting mid-page is at its top but not fresh: what doesn't fit there goes to the
     /// next page (#3907).
+    /// A page-anchored body text frame reaching into the column's text leaves it not fresh: the
+    /// text gains room below or beside the frame by moving on.
     pub(crate) fn fresh(&self) -> bool {
+        self.fresh_reaching((0.0, 0.0))
+    }
+    /// [`Self::fresh`] for text that `reach` takes past the column's left and right edges (a
+    /// paragraph's negative indents).
+    pub(crate) fn fresh_reaching(&self, reach: (f32, f32)) -> bool {
+        self.at_page_top() && !self.framed_here(reach)
+    }
+    /// At the top of the page's text with nothing placed above it. A page-anchored frame is not
+    /// content above it: a paragraph with a page break before needs no new page for one.
+    pub(crate) fn at_page_top(&self) -> bool {
         self.at_top() && self.top <= self.page_top + 0.01
+    }
+    /// A page-anchored body text frame's wrap area reaches into the current column's text,
+    /// widened by `reach` on the left and right.
+    fn framed_here(&self, (left, right): (f32, f32)) -> bool {
+        let (x0, x1) = (self.col_x() - left, self.col_x() + self.col_w() + right);
+        self.framed.iter().any(|r| r.x < x1 && r.right() > x0 && r.y < self.bottom && r.bottom() > self.y)
     }
     /// Move to the next column or page.
     pub(crate) fn advance(&mut self, block: usize, body_top: f32) {

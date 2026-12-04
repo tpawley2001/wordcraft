@@ -1,9 +1,9 @@
-use super::boxes::{Edges, joined, push_para};
+use super::boxes::{Edges, frame_float, joined, push_para};
 use super::cache::has_page_number_fields;
 use super::ctx::Ctx;
 use super::floats::{
-    FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting, floating, goes_with_mark,
-    late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past,
+    FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting, float_rect, floating,
+    goes_with_mark, late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past, wrap_area,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
 use super::page::{BreakSpot, PageBuilder, PageFrame, even_gutter_sect, item_bottom};
@@ -19,6 +19,9 @@ use wordcraft_doc::props::Align;
 /// A closing mark before a continuous section takes no room after content. An otherwise empty
 /// section starting a new page retains its paragraph line.
 pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize, body_top: f32) {
+    if place_page_text_frame(ctx, pb, p, block) {
+        return;
+    }
     if !pb.web && ctx.quiet_marks.binary_search(&block).is_ok() {
         let follows_section = block.checked_sub(1).and_then(|i| ctx.doc.body.get(i)).and_then(|b| b.as_para()).is_some_and(|p| p.section.is_some());
         let section = pb.sect_idx;
@@ -103,6 +106,42 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
         return;
     }
     place_para_in_flow(ctx, pb, p, block, body_top);
+}
+
+/// A body paragraph in a text frame anchored to the page both ways (`w:framePr` with
+/// `w:hAnchor="page"` and `w:vAnchor="page"`) is drawn at its page position, outside the flow:
+/// its footnotes are placed on the page, and the body text after it wraps around it as its wrap
+/// mode says (`notBeside` below it, `around` beside it).
+fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize) -> bool {
+    if pb.web {
+        return false;
+    }
+    let Some(fr) = ctx.doc.styles.resolve_para_in(&p.props, None).frame else { return false };
+    if fr.h_anchor != "page" || fr.v_anchor != "page" {
+        return false;
+    }
+    let width = fr.w.unwrap_or_else(|| pb.col_w()).clamp(1.0, 1584.0);
+    let label = ctx.next_label(p);
+    let pl = ctx.para_labelled(p, width, None, &[], 0.0, label);
+    let notes = para_notes(ctx.doc, p, &pl);
+    let mut new_notes = Vec::new();
+    for line in &pl.lines {
+        new_notes.extend(notes_on_line(ctx, pb, line, &notes, &new_notes));
+    }
+    add_notes(pb, new_notes, &notes, pl.lines.last().map_or(0, |line| line.c1));
+    let height = fr.h.map_or(pl.height, |h| if fr.h_exact { h } else { h.max(pl.height) });
+    let float = frame_float(&fr);
+    let page = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let rect = float_rect(Some(page), (pb.col_x(), pb.col_w()), pb.y, width, height, &float);
+    let path = [u32::try_from(block).unwrap_or(u32::MAX)];
+    if let Some(page) = pb.page() {
+        push_para(&mut page.items, (StoryRef::Body, &path), &pl, (0, pl.lines.len()), (rect.x, rect.y), width, Edges::own(&pl, 0, pl.lines.len()));
+    }
+    if let Some(area) = wrap_area(rect, &float, None) {
+        pb.framed.push(area.0);
+        pb.excl.push(area);
+    }
+    true
 }
 
 /// A master document's subdocument anchor, collapsed: one line in the flow showing its target as
@@ -352,6 +391,21 @@ struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
+    /// [`PageBuilder::fresh`] for this paragraph's text, which its negative indents take past the
+    /// column's edges: the first line's indent while it is still to place, the other lines'
+    /// indent while lines after the first are, on the physical sides the paragraph's direction
+    /// puts them.
+    fn fresh(&self, pb: &PageBuilder) -> bool {
+        let rp = &self.pl.rp;
+        let first = rp.indent_left + rp.indent_first;
+        let leading = match (self.l0 == 0, self.pl.lines.len() > 1) {
+            (true, true) => rp.indent_left.min(first),
+            (true, false) => first,
+            (false, _) => rp.indent_left,
+        };
+        let (leading, trailing) = ((-leading).max(0.0), (-rp.indent_right).max(0.0));
+        pb.fresh_reaching(if rp.bidi { (trailing, leading) } else { (leading, trailing) })
+    }
     fn new(ctx: &mut Ctx, pb: &mut PageBuilder, p: &'a Paragraph, (block, body_top): (usize, f32)) -> Self {
         let width = pb.col_w();
         // Floating objects anchored here join the page's wrap areas before the text is laid out; if
@@ -444,7 +498,7 @@ impl<'a> Flow<'a> {
         let after_break_mark = std::mem::take(&mut pb.after_break_mark);
         // The top of a continuous section mid-page right under the paragraph above: the gap between
         // them is settled as anywhere else (Word: same-style contextual spacing drops it).
-        let under_prev = pb.at_top() && !pb.fresh() && pb.col == 0 && pb.prev_at_top;
+        let under_prev = pb.at_top() && !pb.at_page_top() && pb.col == 0 && pb.prev_at_top;
         if pb.at_top() && (after_break_mark || (broke_before && ctx.doc.settings.compat_mode >= 15)) {
             before = 0.0;
         } else if pb.at_top()
@@ -484,7 +538,7 @@ impl<'a> Flow<'a> {
         // space before (Word's PDFs: 0 pt and 12 pt before put the text after it at the same place).
         // Only that shape is observed: later pages and columns keep theirs.
         if self.block == 1
-            && pb.fresh()
+            && self.fresh(pb)
             && !pb.web
             && pb.pages.last().is_some_and(|pg| pg.float_tables.contains(&Path::top(0)))
             && only_markers(self.p, 0..self.p.text.len())
@@ -565,7 +619,7 @@ impl<'a> Flow<'a> {
             None
         };
         if let Some(starts) = table_starts {
-            if !starts && (!pb.fresh() || Self::strict_widow_control(ctx, pb)) && height <= pb.next_room(self.body_top) {
+            if !starts && (!self.fresh(pb) || Self::strict_widow_control(ctx, pb)) && height <= pb.next_room(self.body_top) {
                 pb.advance(self.block, self.body_top);
                 pb.y += rp.space_before.min(0.0);
                 return rp.space_before.min(0.0);
@@ -604,7 +658,7 @@ impl<'a> Flow<'a> {
         // (Against the whole column: balanced columns grow to hold it.)
         // With the 0.01 pt of slack the other fit checks take. Balancing from Word 2013's layout
         // keeps the lines and the next paragraph together at the top of a column too (#6821).
-        if pb.y + need > pb.bottom + 0.01 && (!pb.fresh() || Self::strict_widow_control(ctx, pb)) && need <= pb.next_room(self.body_top) {
+        if pb.y + need > pb.bottom + 0.01 && (!self.fresh(pb) || Self::strict_widow_control(ctx, pb)) && need <= pb.next_room(self.body_top) {
             pb.advance(self.block, self.body_top);
             pb.y += rp.space_before.min(0.0);
             return rp.space_before.min(0.0);
@@ -676,7 +730,7 @@ impl<'a> Flow<'a> {
     /// paragraph, together there too: asks again, and places the paragraph's floats again where it
     /// ends up (#6821).
     fn keep_again(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms) {
-        while self.l0 == 0 && (self.pl.rp.keep_lines || self.pl.rp.keep_next) && pb.fresh() && Self::strict_widow_control(ctx, pb) {
+        while self.l0 == 0 && (self.pl.rp.keep_lines || self.pl.rp.keep_next) && self.fresh(pb) && Self::strict_widow_control(ctx, pb) {
             let (col, pages) = (pb.col, pb.pages.len());
             let before = self.keep_together(ctx, pb, rooms, 0.0);
             if (pb.col, pb.pages.len()) == (col, pages) {
@@ -912,7 +966,7 @@ impl<'a> Flow<'a> {
             // by an earlier paragraph's object has nothing to move with and stays as before.
             let pushed =
                 fit.l1 == 0 && l.top > 0.01 && self.p.objects.iter().any(|o| floating(o).is_some_and(|(_, _, f)| f.wrap == Wrap::TopAndBottom));
-            let fresh = pb.fresh() && !pb.pinned_room_ahead();
+            let fresh = self.fresh(pb) && !pb.pinned_room_ahead();
             if over
                 && fit.l1 == l0
                 && !fresh
@@ -1092,11 +1146,11 @@ impl<'a> Flow<'a> {
         if fit.forced.is_none() && l1 < n && self.pl.rp.widow_control && n >= 2 {
             // A first line that only its own top-and-bottom object keeps from the next one stays
             // above the object, the rest going on (Word).
-            if l1 - l0 == 1 && l0 == 0 && (!pb.fresh() || strict) && !fit.own_object_stop {
+            if l1 - l0 == 1 && l0 == 0 && (!self.fresh(pb) || strict) && !fit.own_object_stop {
                 l1 = l0; // orphan: move the first line to the next page
             } else if n - l1 == 1 && (l1 - l0 >= 3 || (l0 > 0 && l1 - l0 >= 2 && !(legacy && pb.col == 0))) {
                 l1 -= 1; // widow: take one more line along
-            } else if n - l1 == 1 && l0 == 0 && l1 - l0 == 2 && (!pb.fresh() || strict) {
+            } else if n - l1 == 1 && l0 == 0 && l1 - l0 == 2 && (!self.fresh(pb) || strict) {
                 // Neither split of a three-line paragraph is allowed (two and a widow, or an
                 // orphan and two): it moves whole, as in Word.
                 l1 = l0;
@@ -1406,7 +1460,7 @@ impl<'a> Flow<'a> {
                 }
                 pb.advance(block, body_top);
                 self.rewidth_after_column_break(ctx, pb);
-                self.space_here = if modern && pb.fresh() { 0.0 } else { self.pl.rp.space_before.max(0.0) };
+                self.space_here = if modern && pb.at_page_top() { 0.0 } else { self.pl.rp.space_before.max(0.0) };
                 pb.y += self.space_here;
             }
             Some(LineEnd::ColumnBreak) => {
@@ -1503,7 +1557,7 @@ impl<'a> Flow<'a> {
             let lead = if l0 == 0 { first.top.max(0.0) + top_room } else { 0.0 };
             let at = pb.y + lead + (line.top - first.top);
             let delta = want - at;
-            if delta <= 0.01 || (want + line.height > pb.bottom + 0.01 && pb.fresh()) {
+            if delta <= 0.01 || (want + line.height > pb.bottom + 0.01 && self.fresh(pb)) {
                 continue;
             }
             if k == l0 {
@@ -1528,7 +1582,7 @@ impl<'a> Flow<'a> {
         /// Where Word puts the first line's text instead (unverified: most likely 0.8 em of the
         /// 12 pt default font).
         const KEPT: f32 = 9.6;
-        if !ctx.doc.settings.suppress_top_spacing || pb.web || !pb.fresh() {
+        if !ctx.doc.settings.suppress_top_spacing || pb.web || !pb.at_page_top() {
             return 0.0;
         }
         // A first line pushed down by a floating object is not at the top.
@@ -1829,7 +1883,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     // A bare section mark starts no page of its own: the section break after it starts one.
     // A paragraph its own float pushed off a page starts the next one ([`crate::floats::EarlyFloats::breaks`]).
     let forced = pb.early.breaks.contains(&block);
-    let broke_before = (f.pl.rp.page_break_before || forced) && !pb.fresh() && !pb.web && !bare_section_mark(pb, p);
+    let broke_before = (f.pl.rp.page_break_before || forced) && !pb.at_page_top() && !pb.web && !bare_section_mark(pb, p);
     if broke_before {
         pb.new_page(block, body_top);
     }
@@ -1852,10 +1906,10 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         f.reanchor(ctx, pb, (y0, applied_before), &[]);
         f.anchor_y = y0 - applied_before;
     }
-    if !pb.fresh() && !pb.web {
+    if !f.fresh(pb) && !pb.web {
         f.keep_line_room(ctx, pb);
     }
-    if !pb.fresh() && !pb.web && f.square_float_past(ctx, pb) {
+    if !f.fresh(pb) && !pb.web && f.square_float_past(ctx, pb) {
         f.move_on(ctx, pb);
     }
     while f.l0 < f.n() {
@@ -1888,7 +1942,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         // On a fresh column an unfitting line can overflow. Strict widow control instead moves
         // the lines on without emitting anything and must release their late floats as well.
         // Lines kept with the next paragraph move on from a column's top too.
-        let overflow = end == f.l0 && pb.fresh() && !widowed && !kept_over;
+        let overflow = end == f.l0 && f.fresh(pb) && !widowed && !kept_over;
         if f.settle_late(pb, end, overflow) {
             continue;
         }
@@ -2572,7 +2626,7 @@ mod tests {
             // Continue after the first line. The balance attempt can fit only one of the two lines left.
             flow.l0 = 1;
             pb.advance(0, top);
-            assert!(pb.fresh());
+            assert!(flow.fresh(pb));
             assert!((pb.bottom - pb.top - height).abs() < 0.01);
             flow.place_due_late(ctx, pb);
             assert_eq!(pb.excl.len(), 1, "the anchor line fits before widow control");
@@ -2581,7 +2635,7 @@ mod tests {
             assert_eq!(fit.l1, 2);
             let (end, widowed) = flow.settled_end(ctx, pb, &fit);
             assert_eq!((end, widowed), (1, true));
-            let overflow = end == flow.l0 && pb.fresh() && !widowed;
+            let overflow = end == flow.l0 && flow.fresh(pb) && !widowed;
             assert!(!flow.settle_late(pb, end, overflow));
             assert!(pb.excl.is_empty(), "no text is emitted here, so no wrap area may remain here");
         });
