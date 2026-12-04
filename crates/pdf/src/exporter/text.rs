@@ -1,6 +1,6 @@
 use super::{
-    Exporter, FaceRef, Fill, FillRule, KrillaGlyph, MissingWidths, Point, Rgb, Stroke, Surface, Transform, baseline, cluster_ends, fill, glyph_id,
-    glyph_outlines, left_to_right, norm, ok, paint_of, rgb, split_clusters, visual_order,
+    Exporter, FaceRef, Fill, FillRule, KrillaGlyph, LinkArea, MissingWidths, Point, Rgb, Stroke, Surface, Transform, baseline, cluster_ends, fill,
+    glyph_id, glyph_outlines, left_to_right, norm, ok, paint_of, rgb, split_clusters, visual_order,
 };
 
 /// How a run of glyphs is painted: its colour, opacity and synthetic bold and italic.
@@ -175,8 +175,10 @@ impl Exporter<'_> {
         }
         // Runs of one link on one line make one area, joined in their own (unturned) coordinates.
         let turn = self.turn;
+        let owner = self.link_owner;
         if let Some(prev) = self.links.last_mut()
-            && prev.4 == link
+            && prev.target == link
+            && prev.owner == owner
             && let Some((local, at)) = self.last_link.as_mut()
             && *at == turn
             && (local[1] - y0).abs() < 0.5
@@ -186,7 +188,7 @@ impl Exporter<'_> {
             local[2] = local[2].max(x1);
             let [l, t, r, b] = super::turned_rect(turn, *local);
             if [l, t, r, b].iter().all(|v| ok(*v)) {
-                (prev.0, prev.1, prev.2, prev.3) = (l, t, r, b);
+                prev.rect = (l, t, r, b);
             }
             return;
         }
@@ -195,7 +197,7 @@ impl Exporter<'_> {
             return;
         }
         if self.links.len() < 10_000 {
-            self.links.push((l, t, r, b, link.to_string()));
+            self.links.push(LinkArea { rect: (l, t, r, b), target: link.to_string(), owner });
             self.last_link = Some(([x0, y0, x1, y1], turn));
         }
     }

@@ -3,8 +3,8 @@ use super::metadata::metadata;
 use super::options::{PdfError, PdfOptions};
 use super::paint::{clamp_side, ok, rect_path};
 use super::{
-    DocLayout, Document, FillRule, HashMap, HashSet, KrillaError, LayoutCache, Page, PageSettings, PdfVersion, Rect, Size, Transform, WriteError,
-    Writer, imposition, krilla, layout, write,
+    DocLayout, Document, FillRule, HashMap, HashSet, KrillaError, LayoutCache, Node, Page, PageSettings, PdfVersion, Rect, Size, Transform,
+    WriteError, Writer, imposition, krilla, layout, write,
 };
 
 /// Lay out `doc` and write it as PDF. Without markup the layout is the final text: tracked
@@ -181,6 +181,9 @@ fn write_attempt<'a>(
         links: Vec::new(),
         turn: crate::exporter::NO_TURN,
         last_link: None,
+        link_owner: None,
+        open_link: None,
+        link_runs: HashMap::new(),
         bookmarks: std::cell::OnceCell::new(),
     };
     if let Some(o) = ex.outline(pages) {
@@ -226,8 +229,17 @@ fn write_attempt<'a>(
             }
         }
         surface.finish();
-        for annotation in annotations {
-            kp.add_annotation(annotation);
+        for (annotation, owner) in annotations {
+            // A tagged link's annotation goes in its `Link` element, beside the link text.
+            match owner {
+                Some((i, c)) if opts.tagged => {
+                    let id = kp.add_tagged_annotation(annotation);
+                    if let Some(Node::Group(g)) = ex.tags.get_mut(i).and_then(|e| e.children.get_mut(c)) {
+                        g.push(Node::Leaf(id));
+                    }
+                }
+                _ => kp.add_annotation(annotation),
+            }
         }
         kp.finish();
     }
