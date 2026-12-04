@@ -2,9 +2,10 @@ use super::exporter::Exporter;
 use super::metadata::metadata;
 use super::options::{PdfError, PdfOptions};
 use super::paint::{clamp_side, ok, rect_path};
+use super::tags::TagEntry;
 use super::{
-    DocLayout, Document, FillRule, HashMap, HashSet, KrillaError, LayoutCache, Node, Page, PageSettings, PdfVersion, Rect, Size, Transform,
-    WriteError, Writer, imposition, krilla, layout, write,
+    DocLayout, Document, FillRule, HashMap, HashSet, KrillaError, LayoutCache, Node, Page, PageSettings, PdfVersion, Rect, Size, Tag, TagGroup,
+    Transform, WriteError, Writer, imposition, krilla, layout, write,
 };
 
 /// Lay out `doc` and write it as PDF. Without markup the layout is the final text: tracked
@@ -229,17 +230,21 @@ fn write_attempt<'a>(
             }
         }
         surface.finish();
-        for (annotation, owner) in annotations {
-            // A tagged link's annotation goes in its `Link` element, beside the link text.
-            match owner {
-                Some((i, c)) if opts.tagged => {
-                    let id = kp.add_tagged_annotation(annotation);
-                    if let Some(Node::Group(g)) = ex.tags.get_mut(i).and_then(|e| e.children.get_mut(c)) {
-                        g.push(Node::Leaf(id));
-                    }
-                }
-                _ => kp.add_annotation(annotation),
+        for (annotation, owner, read) in annotations {
+            if !opts.tagged {
+                kp.add_annotation(annotation);
+                continue;
             }
+            // A tagged link's annotation goes in its `Link` element, beside the link text.
+            let id = kp.add_tagged_annotation(annotation);
+            if let Some(Node::Group(g)) = owner.and_then(|(i, c)| ex.tags.get_mut(i).and_then(|e| e.children.get_mut(c))) {
+                g.push(Node::Leaf(id));
+                continue;
+            }
+            // A link whose text is not in the structure (a header's or footer's, an artifact)
+            // still gets a `Link` element, holding just its annotation, where it is read.
+            let link = TagGroup::with_children(Tag::Link, vec![Node::Leaf(id)]);
+            ex.tags.push(TagEntry { read, ..TagEntry::new(Tag::Div.into(), vec![Node::Group(link)]) });
         }
         kp.finish();
     }

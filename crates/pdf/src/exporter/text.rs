@@ -175,10 +175,11 @@ impl Exporter<'_> {
         }
         // Runs of one link on one line make one area, joined in their own (unturned) coordinates.
         let turn = self.turn;
-        let owner = self.link_owner;
+        let (owner, read) = (self.link_owner, self.read);
         if let Some(prev) = self.links.last_mut()
             && prev.target == link
             && prev.owner == owner
+            && prev.read == read
             && let Some((local, at)) = self.last_link.as_mut()
             && *at == turn
             && (local[1] - y0).abs() < 0.5
@@ -197,7 +198,7 @@ impl Exporter<'_> {
             return;
         }
         if self.links.len() < 10_000 {
-            self.links.push(LinkArea { rect: (l, t, r, b), target: link.to_string(), owner });
+            self.links.push(LinkArea { rect: (l, t, r, b), target: link.to_string(), owner, read });
             self.last_link = Some(([x0, y0, x1, y1], turn));
         }
     }
