@@ -73,7 +73,10 @@ pub fn specs() -> Vec<CommandSpec> {
         // Double-clicking empty page space: add the paragraphs needed to reach the click, then
         // put the caret there (Word's Click and Type).
         CommandSpec::new("caret.clickAndType", "Click and Type", "Navigation", click_and_type).params(r#"{"page": n (0-based), "x": pt, "y": pt}"#),
-        CommandSpec::new("select.all", "Select All", "Home › Editing › Select", select_all).key("Mod+A").pure(),
+        CommandSpec::new("select.all", "Select All", "Home › Editing › Select", select_all)
+            .key("Mod+A")
+            .params(r#"{"whole"?: bool (default true: select the whole story; false: grow through the cell, row and table first)}"#)
+            .pure(),
         CommandSpec::new("select.range", "Select Range", "Navigation", select_range).params(r#"{"anchor": Pos, "focus": Pos}"#).pure(),
         CommandSpec::new("select.word", "Select Word", "Navigation", select_word).pure(),
         CommandSpec::new("select.sentence", "Select Sentence", "Navigation", select_sentence).pure(),
@@ -669,7 +672,7 @@ fn select_all(s: &mut Session, v: &Value) -> CmdResult {
         s.column_mode = false;
         return sel_result(s);
     }
-    if !p::bool(v, "whole").unwrap_or(false)
+    if !p::bool(v, "whole").unwrap_or(true)
         && let Some(r) = super::table::grow_select_all(s)
     {
         return r;
