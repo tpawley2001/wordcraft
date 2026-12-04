@@ -393,8 +393,10 @@ pub(crate) fn wrap_area(r: Rect, float: &Float, outline: Option<&[(f32, f32)]>) 
     Some((Rect::new(r.x - side, r.y - top, r.w + side * 2.0, r.h + top + bottom), float.wrap == Wrap::TopAndBottom, None, float.wrap_text, kind))
 }
 
-/// Wrap areas relative to a paragraph whose column starts at `x0` and whose top is `y0`.
-pub(crate) fn rel_exclusions(excl: &[WrapArea], x0: f32, y0: f32) -> Vec<para::Exclusion> {
+/// Wrap areas relative to a paragraph whose column starts at `x0` and whose top is `y0`, with
+/// `space_before` the space before it that the flow laid out above it.
+pub(crate) fn rel_exclusions(excl: &[WrapArea], x0: f32, y0: f32, space_before: f32) -> Vec<para::Exclusion> {
+    let before = if space_before > 0.0 { space_before } else { 0.0 };
     excl.iter()
         .map(|(r, tb, c, side, kind)| para::Exclusion {
             top: r.y - y0,
@@ -407,10 +409,11 @@ pub(crate) fn rel_exclusions(excl: &[WrapArea], x0: f32, y0: f32) -> Vec<para::E
             table: *kind == AreaKind::Table,
             tight: *kind == AreaKind::Tight,
         })
-        // Top-and-Bottom areas above the first line can still take room: they sit in the
-        // paragraph's space before, which Word lays out again below them (#7143). Side-wrapping
-        // areas there are above the text and take no room.
-        .filter(|e| e.bottom > 0.0 || e.top_bottom)
+        // Top-and-Bottom areas ending within the paragraph's applied space before can still take
+        // room, with that space laid out again below them (#7143). Any ending at or above it
+        // (like side-wrapping areas above the first line) cannot reach the paragraph and is
+        // dropped so paragraphs below keep empty exclusions and hit the cache (#8613).
+        .filter(|e| e.bottom > 0.0 || (e.top_bottom && e.bottom > -before))
         .collect()
 }
 
@@ -758,10 +761,10 @@ fn anchor_floats_but(
     ctx.fields.page_format = pb.page_format;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let placing = !pb.web && place;
-    let mut rects = if placing { place_anchored(ctx, pb, anchor, late, (&HashMap::new(), None)) } else { HashMap::new() };
+    let (mut rects, mut areas) = if placing { place_anchored(ctx, pb, anchor, late, (&HashMap::new(), None)) } else { Default::default() };
     let eq_start = ctx.eq_count;
-    let mut rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
-    let mut pl = ctx.para_labelled(p, width, None, &rel, label.clone());
+    let mut rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0, before);
+    let mut pl = ctx.para_labelled(p, width, None, &rel, before, label.clone());
     // Before Word 2013 layout a float offset from its column is measured from where the first
     // line's text starts beside a float on its left: placed again once that line is known.
     let mut first_line = None;
@@ -770,12 +773,13 @@ fn anchor_floats_but(
         && let Some(first) = pl.lines.first().filter(|l| !l.rtl)
     {
         first_line = Some((first.top, first.height));
-        let moved = place_anchored(ctx, pb, anchor, late, (&HashMap::new(), first_line));
+        let (moved, slots) = place_anchored(ctx, pb, anchor, late, (&HashMap::new(), first_line));
+        areas = slots;
         if moved != rects {
             rects = moved;
             ctx.eq_count = eq_start;
-            rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
-            pl = ctx.para_labelled(p, width, None, &rel, label.clone());
+            rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0, before);
+            pl = ctx.para_labelled(p, width, None, &rel, before, label.clone());
         }
     }
     // Objects placed from a line after the first start at that line (#3978): placed again once
@@ -794,12 +798,17 @@ fn anchor_floats_but(
         };
         let first = measure(&pl);
         settle_line_drops(first, |drops| {
-            rects = place_anchored(ctx, pb, anchor, late, (drops, first_line));
+            (rects, areas) = place_anchored(ctx, pb, anchor, late, (drops, first_line));
             ctx.eq_count = eq_start;
-            rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
-            pl = ctx.para_labelled(p, width, None, &rel, label.clone());
+            rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0, before);
+            pl = ctx.para_labelled(p, width, None, &rel, before, label.clone());
             measure(&pl)
         });
+    }
+    // A wrapping object that pushed the first line down moves the floats measured from it (#6567).
+    let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0));
+    if placing && lead > 0.0 {
+        replace_from_first_line(ctx, pb, anchor, lead, (&mut rects, &areas));
     }
     (rects, pl, rel)
 }
@@ -848,17 +857,19 @@ fn same_drops(a: &HashMap<usize, f32>, b: &HashMap<usize, f32>) -> bool {
 /// placed from a later line `drops` lower ([`line_drops`]). With `first_line` (the band of the
 /// paragraph's first line, top and height below `y0`) a float offset from its column before
 /// Word 2013 layout ([`legacy_column_offset`]) is measured from where that line's text starts
-/// beside the floats on its left. Returns their rectangles by object index.
+/// beside the floats on its left. Returns their rectangles by object index, and their wrap areas'
+/// slots ([`AreaSlots`]).
 fn place_anchored(
     ctx: &mut Ctx,
     pb: &mut PageBuilder,
     anchor: FloatAnchor,
     late: &[usize],
     (drops, first_line): (&HashMap<usize, f32>, Option<(f32, f32)>),
-) -> HashMap<usize, Rect> {
+) -> (HashMap<usize, Rect>, AreaSlots) {
     let FloatAnchor { p, block, y0, before, excl_mark, .. } = anchor;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let mut rects = HashMap::new();
+    let mut areas = HashMap::new();
     // (A mark from a page before may be short of the areas this page started with.)
     pb.excl.truncate(excl_mark.max(pb.seeded));
     let page = pb.pages.len().saturating_sub(1);
@@ -894,7 +905,12 @@ fn place_anchored(
         let lead = first_line.filter(|_| legacy_column_offset(ctx, float)).map_or(0.0, |band| {
             let own = early.and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, oi))).filter(|k| *k < pb.seeded);
             let others: Vec<WrapArea> = pb.excl.iter().enumerate().filter(|(k, _)| Some(*k) != own).map(|(_, a)| a.clone()).collect();
-            para::row_text_start(&rel_exclusions(&others, col_x, y0), band, width, ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT)
+            para::row_text_start(
+                &rel_exclusions(&others, col_x, y0, before),
+                band,
+                width,
+                ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT,
+            )
         });
         // Before Word 2013 layout Word places an object positioned down from its paragraph or line
         // from the paragraph's top rounded to the nearest twip (Word-measured, mode 11).
@@ -958,18 +974,74 @@ fn place_anchored(
         // with it known from the start (#2048).
         let above = area.as_ref().filter(|a| text_before && (a.0.y < top - 0.5 || reaches_back)).map(|a| (page, a.clone()));
         ctx.floats_above.insert((block, oi), above);
-        if let Some(area) = area {
-            match early.and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, oi))).filter(|k| *k < pb.seeded) {
+        // Its wrap area's slot in the page's areas and its bottom, for [`replace_from_first_line`].
+        let slot = area.map(|area| {
+            let b = area.0.bottom();
+            let k = match early.and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, oi))).filter(|k| *k < pb.seeded) {
                 Some(k) => {
                     if let Some(slot) = pb.excl.get_mut(k) {
                         *slot = area;
                     }
+                    k
                 }
-                None => pb.excl.push(area),
+                None => {
+                    let k = pb.excl.len();
+                    pb.excl.push(area);
+                    k
+                }
+            };
+            (k, b)
+        });
+        areas.insert(oi, slot);
+    }
+    (rects, areas)
+}
+
+/// The wrap area slots [`place_anchored`] gives each placed float of a paragraph (by object
+/// index): its index in the page's areas and its bottom, or None for one that takes no room.
+type AreaSlots = HashMap<usize, Option<(usize, f32)>>;
+
+/// Floats of [`anchor_floats`]'s paragraph placed above it with a negative offset from it, when a
+/// wrapping object (a Top-and-Bottom frame, say) pushed its first line `lead` down: Word measures
+/// them from where that line starts, so they are placed again that far down (#6567). Only down:
+/// across each stays where it was placed. One whose wrap area would then reach the first line
+/// stays where it was, as that line was laid out without it in the way; so does one that already
+/// reaches the first line.
+fn replace_from_first_line(
+    ctx: &mut Ctx,
+    pb: &mut PageBuilder,
+    anchor: FloatAnchor,
+    lead: f32,
+    (rects, areas): (&mut HashMap<usize, Rect>, &AreaSlots),
+) {
+    let FloatAnchor { p, block, y0, before, .. } = anchor;
+    let (col_x, width) = (pb.col_x(), pb.col_w());
+    let page = pb.pages.len().saturating_sub(1);
+    let top = y0 - before;
+    let text_before = top > pb.top + 0.5 || pb.col > 0;
+    let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let line = y0 + lead - 0.5;
+    for (oi, o) in p.objects.iter().enumerate() {
+        let Some((_, _, float)) = floating(o) else { continue };
+        let Some(&area) = areas.get(&oi) else { continue };
+        let Some(&r) = rects.get(&oi) else { continue };
+        if float.y < 0.0 && area.map_or(r.bottom(), |(_, b)| b) < line {
+            // Only down: across it stays where it was placed (`settle_early` may have moved it).
+            let moved = Rect { y: float_rect(Some(frame), (col_x, width), top + lead, r.w, r.h, float).y, ..r };
+            // A wrap area moved onto the first line would cover text laid out without it.
+            if area.is_some_and(|(_, b)| b + (moved.y - r.y) > line) {
+                continue;
+            }
+            rects.insert(oi, moved);
+            if let Some((k, _)) = area
+                && let Some(slot) = pb.excl.get_mut(k)
+            {
+                slot.0.y += moved.y - r.y;
+                let above = (text_before && slot.0.y < top - 0.5).then(|| (page, slot.clone()));
+                ctx.floats_above.insert((block, oi), above);
             }
         }
     }
-    rects
 }
 
 /// Whether `float` is placed from its paragraph's top rounded to the nearest twip: positioned
@@ -1409,7 +1481,7 @@ pub(crate) fn continued_exclusions(
     width: f32,
     start: bool,
 ) -> Vec<para::Exclusion> {
-    let here = rel_exclusions(excl, x0, y - t).into_iter().filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width).map(|e| {
+    let here = rel_exclusions(excl, x0, y - t, 0.0).into_iter().filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width).map(|e| {
         if e.top <= t && e.contour.is_none() {
             // The line ending at `t` is placed already (on the page or column before). A
             // table's inclusive top-contact rule must not move that line while the tail
