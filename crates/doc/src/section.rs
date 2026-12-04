@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::props::Borders;
 
 mod scripts;
+#[cfg(test)]
+mod tests_num_limits;
 
 /// How a section's text sits on its pages, top to bottom (`w:vAlign`, ECMA-376 §17.6.23,
 /// ST_VerticalJc). Table cells and text boxes use [`crate::props::VAlign`], which has no
