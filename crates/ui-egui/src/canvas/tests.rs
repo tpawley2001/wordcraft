@@ -4,6 +4,8 @@ use super::rulers::{INDENT_BOX_DROP, INDENT_HEAD_H, INDENT_STEP, indent_marker_r
 use super::*;
 use crate::table_resize::tests::{H, cell, screen, steps, table_window};
 
+mod ink_cursors;
+
 /// #6765: while a header or footer is being edited in a document with more than one
 /// section, the Header and Footer tags also name the page's section.
 #[test]
