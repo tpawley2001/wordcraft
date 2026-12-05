@@ -188,3 +188,10 @@ fn alternates_and_modern_fonts_are_read_from_the_font_table() {
     // Trimmed, kept whole, and the first entry for a name wins.
     assert_eq!(alts, [("Geneva", "Arial"), ("Zzyzx Mono", "Courier New"), ("Brand Text", "Times New Roman, Georgia")]);
 }
+
+#[test]
+fn every_font_of_the_table_is_listed() {
+    // Layout draws a missing run font the table doesn't list in Cambria.
+    let d = read(&doc_bytes(Some(&sttbf_ffn(&[ffn(ROMAN, "Zzyzx Roman", None), ffn(SWISS_VARIABLE, "Zzyzx Sans", None)])), None)).expect("opens");
+    assert_eq!(d.settings.listed_fonts.as_deref(), Some(&["Zzyzx Roman".to_string(), "Zzyzx Sans".to_string()][..]));
+}

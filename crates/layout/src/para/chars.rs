@@ -328,11 +328,11 @@ pub(crate) fn remap_range(map_starts: &[usize], orig_of: &[usize], orig_len: usi
 }
 
 /// Word draws a font that isn't installed in Cambria when the document's font table classes it
-/// as roman (measured in Word).
+/// as roman, or doesn't list it at all (measured in Word).
 pub(super) const MISSING_ROMAN_FONT: &str = "Cambria";
 
-/// Word draws a run font that isn't installed in Calibri when the font table doesn't class it as
-/// roman and it has no alternate that can be drawn: measured in Word for Windows 16.0.20625 for a
+/// Word draws a run font that isn't installed in Calibri when the font table lists it, doesn't
+/// class it as roman, and it has no alternate that can be drawn: measured in Word for Windows 16.0.20625 for a
 /// font classed swiss, modern, auto, decorative or script. The generic sans substitutes start
 /// with Carlito, Calibri's metric twin, then Arial, so without this rule Windows drew Arial.
 pub(super) const MISSING_SANS_FONT: &str = "Calibri";
@@ -350,13 +350,18 @@ pub(super) const MISSING_SANS_FONT: &str = "Calibri";
 ///    `TimesNewRoman` in Times New Roman), whatever its family class;
 /// 3. in [`MISSING_ROMAN_FONT`] when the font table classes it as roman, or as modern with an
 ///    alternate that can't be drawn either;
-/// 4. in [`MISSING_SANS_FONT`] otherwise: a swiss font with or without an alternate, and a modern
-///    one with none.
+/// 4. in [`MISSING_ROMAN_FONT`] when the document has a font table that doesn't list the font
+///    (`Settings::listed_fonts`; measured in Word for Windows 16.0, #7064 row F);
+/// 5. in [`MISSING_SANS_FONT`] when the font table lists it: a swiss font with or without an
+///    alternate, and a modern one with none;
+/// 6. under its own name when the document has no Word font table at all (ODT, HTML, Markdown,
+///    plain text): [`wordcraft_fonts::word::resolve`] picks its metric twin or a serif, mono or
+///    sans substitute by name.
 ///
-/// Rules 2 to 4 skip a Thai font (drawn in a Thai face, #1549), a symbol font, and a font with
+/// Rules 2 to 5 skip a Thai font (drawn in a Thai face, #1549), a symbol font, and a font with
 /// substitutes of its own (Times New Roman is roman in every font table, and where it isn't
 /// installed Liberation Serif has its metrics; Word never meets it missing): those keep `font`,
-/// which [`wordcraft_fonts::word::resolve`] substitutes. Rules 2 and 4 also skip a fallback list
+/// which [`wordcraft_fonts::word::resolve`] substitutes. Rules 2, 4 and 5 also skip a fallback list
 /// (`Liberation Sans;Arial`, #5843), which its own candidates draw, and a font with Word's measured
 /// metrics of its own (Arial Black, Verdana, Univers), which is laid out with them.
 ///
@@ -372,7 +377,7 @@ pub(crate) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
 }
 
 /// The family to look a run's East Asian (`w:eastAsia`) or complex-script (`w:cs`) font up as:
-/// rules 1 and 3 of [`lookup_family`], not the core fonts of rule 2 nor the Calibri of rule 4,
+/// rules 1 and 3 of [`lookup_family`], not the core fonts of rule 2 nor the Cambria and Calibri of rules 4 and 5,
 /// which have no CJK; a missing one keeps its name, and the script's own fallback draws it,
 /// unless its name is Chinese or Korean ([`face_named_by_script`]).
 pub(super) fn lookup_script_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str) -> &'f str {
@@ -458,7 +463,12 @@ fn lookup<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str
     } else if roman || modern_alternate_missing {
         MISSING_ROMAN_FONT
     } else if run_font && !measured && !font.contains(';') {
-        MISSING_SANS_FONT
+        match settings.listed_fonts.as_deref() {
+            // No Word font table (ODT, HTML, Markdown): the font's own substitutes draw it.
+            None => font,
+            Some(table) if !table.iter().any(|f| f.eq_ignore_ascii_case(font.trim())) => MISSING_ROMAN_FONT,
+            Some(_) => MISSING_SANS_FONT,
+        }
     } else {
         font
     }

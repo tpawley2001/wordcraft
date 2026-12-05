@@ -2352,6 +2352,8 @@ fn a_missing_font_named_after_a_core_font_keeps_it_with_any_family() {
     }
     let face_of = |font: &str, family: Family| {
         let mut d = Document::from_text("Lanterns");
+        // Word 97-2003 files list every font they use in their font table.
+        d.settings.listed_fonts = Some(vec![font.into()]);
         match family {
             Family::Roman => d.settings.roman_fonts = vec![font.into()],
             // The document keeps lists of roman and modern fonts only: swiss and auto are in
@@ -2378,6 +2380,7 @@ fn a_missing_font_named_after_a_core_font_keeps_it_with_any_family() {
         // The family it is looked up as (the bundled test fonts draw Times New Roman and
         // Cambria in one face), and the face the laid-out text is drawn in.
         let mut d = Document::new();
+        d.settings.listed_fonts = Some(vec![font.into()]);
         if matches!(family, Family::Roman) {
             d.settings.roman_fonts = vec![font.into()];
         }

@@ -162,6 +162,7 @@ pub(crate) fn read<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>, word: &[u8],
     doc.settings.dont_use_indent_as_numbering_tab = true;
     doc.settings.roman_fonts = crate::roman_fonts(fonts.iter().map(|f| (f.ff, f.name.as_str())));
     doc.settings.modern_fonts = crate::modern_fonts(fonts.iter().map(|f| (f.ff, f.chs, f.name.as_str())));
+    doc.settings.listed_fonts = crate::listed_fonts(fonts.iter().map(|f| f.name.as_str()));
     let last = sects.len().saturating_sub(1);
     for (si, sec) in sects.into_iter().enumerate() {
         if si == last || sec.end_cp >= cp_text {

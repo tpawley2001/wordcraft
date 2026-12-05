@@ -89,3 +89,10 @@ fn f9_a_font_not_listed_as_roman_is_not_written_roman() {
     let back = import(rtf.as_bytes()).unwrap();
     assert!(!back.settings.roman_fonts.iter().any(|f| f == "Zzqx Grotesk"), "{:?}", back.settings.roman_fonts);
 }
+
+#[test]
+fn f9_every_font_table_entry_is_listed() {
+    let d = open_with(r"{\f0\froman FooSerif;}{\f1\fswiss FooSans;}{\f2\fswiss FooSans;}", r"\f1 Probe.\par");
+    assert_eq!(d.settings.roman_fonts, ["FooSerif"]);
+    assert_eq!(d.settings.listed_fonts.as_deref(), Some(&["FooSerif".to_string(), "FooSans".to_string()][..]));
+}

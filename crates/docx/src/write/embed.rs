@@ -113,8 +113,8 @@ impl<'d> EmbedWriter<'d> {
 
     /// Write the font table kept from a file, with the fonts it embeds, relating it from `rels`.
     /// Without a kept table, a document whose settings class some fonts (roman, symbol, modern) or
-    /// name alternates for them (read from a .doc, Word 6 or RTF font table) gets a generated one
-    /// holding those. With
+    /// name alternates for them, or that lists fonts (read from a .doc, Word 6 or RTF font table),
+    /// gets a generated one holding those. With
     /// Embed fonts in the file on, `fonts` are embedded too (#6329): in the kept table, for the
     /// families it doesn't embed already; else in the generated one.
     pub fn font_table(&mut self, settings: &wordcraft_doc::Settings, rels: &mut PartRels, fonts: &[super::font_embed::FontFile]) {
@@ -125,6 +125,7 @@ impl<'d> EmbedWriter<'d> {
                 && settings.symbol_class_fonts.is_empty()
                 && settings.modern_fonts.is_empty()
                 && settings.font_alt_names.is_empty()
+                && settings.listed_fonts.as_ref().is_none_or(Vec::is_empty)
                 && fonts.is_empty()
             {
                 return;
@@ -935,6 +936,8 @@ enum FontNote<'a> {
     Symbol,
     Modern,
     Alt(&'a str),
+    /// Listed with no class: a font the source's font table lists (`Settings::listed_fonts`).
+    Listed,
 }
 
 /// One `w:font` of a generated font table.
@@ -949,7 +952,8 @@ struct GeneratedFont<'a> {
 
 /// A font table (`w:fonts`, ECMA-376 Part 1 §17.8.3.11) holding the font classes and alternate
 /// names a document keeps: one `w:font` (§17.8.3.10) per distinct name (ignoring case), roman
-/// fonts first, then symbol fonts, modern fonts and fonts with an alternate. A font with an
+/// fonts first, then symbol fonts, modern fonts, fonts with an alternate and the other fonts the
+/// source's font table listed (so a missing font it didn't list is still drawn in Cambria). A font with an
 /// alternate gets `w:altName` (§17.8.3.1). A symbol font gets a pictorial PANOSE (family kind 5)
 /// and the symbol character set; a roman one the roman family, a modern one the modern family.
 /// Families with fonts embedded (`embeds`) list them, in a `w:font` of their own when nothing
@@ -960,7 +964,8 @@ fn generated_font_table(settings: &wordcraft_doc::Settings, embeds: &[super::fon
     let names = (settings.roman_fonts.iter().map(|n| (n.as_str(), FontNote::Roman)))
         .chain(settings.symbol_class_fonts.iter().map(|n| (n.as_str(), FontNote::Symbol)))
         .chain(settings.modern_fonts.iter().map(|n| (n.as_str(), FontNote::Modern)))
-        .chain(settings.font_alt_names.iter().map(|(n, a)| (n.as_str(), FontNote::Alt(a.trim()))));
+        .chain(settings.font_alt_names.iter().map(|(n, a)| (n.as_str(), FontNote::Alt(a.trim()))))
+        .chain(settings.listed_fonts.iter().flatten().map(|n| (n.as_str(), FontNote::Listed)));
     for (name, note) in names {
         let name = name.trim();
         if name.is_empty() || matches!(note, FontNote::Alt("")) {
@@ -981,6 +986,7 @@ fn generated_font_table(settings: &wordcraft_doc::Settings, embeds: &[super::fon
             FontNote::Roman => f.roman = true,
             FontNote::Symbol => f.symbol = true,
             FontNote::Modern => f.modern = true,
+            FontNote::Listed => {}
             // The first alternate named for a font is the one read back.
             FontNote::Alt(alt) => {
                 f.alt.get_or_insert(alt);

@@ -60,3 +60,18 @@ fn a_roman_font_with_an_alternate_is_one_font_entry() {
     assert_eq!(back.settings.roman_fonts, ["New York"]);
     assert_eq!(back.settings.font_alt_names, d.settings.font_alt_names);
 }
+
+#[test]
+fn the_fonts_the_table_lists_are_read_and_survive_save_and_reopen() {
+    // Layout draws a missing run font the table doesn't list in Cambria, so which fonts it lists
+    // matters, and a package without a font table part lists none (`None`).
+    let d = read_fonts(r#"<w:font w:name="Calibri"><w:family w:val="swiss"/></w:font><w:font w:name="Zzyzx Sans"/>"#);
+    assert_eq!(d.settings.listed_fonts.as_deref(), Some(&["Calibri".to_string(), "Zzyzx Sans".to_string()][..]));
+    let bare = wordcraft_docx::read(&super::fixtures::docx("<w:p/>", &[], &[])).unwrap();
+    assert_eq!(bare.settings.listed_fonts, None);
+    // A document read from a .doc or RTF font table keeps its listed fonts through a DOCX save.
+    let mut d = Document::new();
+    d.settings.listed_fonts = Some(vec!["Zzyzx Sans".into()]);
+    let back = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+    assert_eq!(back.settings.listed_fonts, d.settings.listed_fonts);
+}

@@ -497,6 +497,13 @@ pub struct Settings {
     /// alternate): Word draws a font that isn't installed in its alternate when that one is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub font_alt_names: Vec<(String, String)>,
+    /// The fonts the document's font table lists (DOCX `w:font/@w:name`, the .doc font table,
+    /// RTF's `\fonttbl`), in table order; `None` when the document has no Word font table (ODT,
+    /// HTML, Markdown, plain text, a DOCX package without a font table part). Word draws a run
+    /// font that isn't installed and isn't listed in Cambria; without a table the font keeps its
+    /// name and its own substitutes draw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed_fonts: Option<Vec<String>>,
     /// `w:doNotUseHTMLParagraphAutoSpacing`: the space between two paragraphs is the first's space
     /// after plus the second's space before, not the larger of the two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1085,6 +1092,7 @@ impl Default for Settings {
             compat_flags: CompatFlags::default(),
             modern_fonts: Vec::new(),
             font_alt_names: Vec::new(),
+            listed_fonts: None,
             sum_paragraph_spacing: false,
             do_not_expand_shift_return: false,
             rtf_justification: false,
