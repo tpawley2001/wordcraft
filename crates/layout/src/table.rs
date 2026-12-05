@@ -199,6 +199,21 @@ pub(crate) struct MergeEdges {
     /// When the row is the last on a page or column: the bottom border closing a merge that
     /// runs on (at the row's bottom).
     pub end: Vec<Placed>,
+    /// `(x, w)` of each vertical merge in the row that goes on to the next row: only these
+    /// areas end with the last row on a page or column (#9191).
+    pub spans: Vec<(f32, f32)>,
+    /// `(x, w)` of each vertical merge ending in the row: when the row splits, it too goes on
+    /// past the part left on the page.
+    pub ends: Vec<(f32, f32)>,
+}
+
+impl MergeEdges {
+    /// Whether `rect` (relative to the row's left) is the area of a merge that goes on past the
+    /// row, or past this part of it when it `goes_on` to the next page or column.
+    pub(crate) fn runs_on(&self, rect: &Rect, goes_on: bool) -> bool {
+        let same = |&&(x, w): &&(f32, f32)| (rect.x - x).abs() < 0.01 && (rect.w - w).abs() < 0.01;
+        self.spans.iter().any(|s| same(&s)) || (goes_on && self.ends.iter().any(|s| same(&s)))
+    }
 }
 
 const DEFAULT_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
@@ -2237,7 +2252,14 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
     // Second pass: place cells with their row height, fills and borders.
     let mut out = Vec::with_capacity(rows.len());
     let mut merge_edges = Vec::with_capacity(rows.len());
-    let mut merge_runs = MergeRuns { heights: &heights, cont: &cont, fills: std::collections::HashMap::new() };
+    let mut merge_runs = MergeRuns {
+        heights: &heights,
+        cont: &cont,
+        fills: std::collections::HashMap::new(),
+        pictures: std::collections::HashMap::new(),
+        story,
+        path,
+    };
     for (ri, cells) in rows.into_iter().enumerate() {
         let rh = heights.get(ri).copied().unwrap_or(0.0);
         let mut merge_at = MergeEdges::default();
@@ -2277,13 +2299,9 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 items.push(Placed::Fill { rect, color: f });
             }
             // Its background picture, over the shading and under the text, cut off at its edges.
-            if c.vmerge != VMerge::Continue
-                && let Some(pic) = t.rows.get(ri).and_then(|r| r.cells.get(ci)).and_then(|cell| cell.props.picture.as_deref())
-            {
-                let images = cell_picture(pic, rect, story, path);
-                if !images.is_empty() {
-                    items.push(Placed::Clip { rect, spin: wordcraft_geom::Spin::default(), items: images });
-                }
+            let picture = t.rows.get(ri).and_then(|r| r.cells.get(ci)).and_then(|cell| cell.props.picture.as_deref());
+            if c.vmerge != VMerge::Continue {
+                push_cell_picture(&mut items, picture, rect, story, path);
             }
             // Frames text doesn't wrap around, behind it (#1871) or in front of it (#6939), count
             // towards vertical alignment even without inline content: Word centres down to their
@@ -2426,7 +2444,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             {
                 items.push(Placed::Rule { x0: hx0, y0: y1, x1: hx1, y1, border: e });
             }
-            let cell = MergeCell { g: c.g, vmerge: c.vmerge, fill: c.fill, x: c.x, w: c.w, opening: c.opening, bottom: b.bottom, spaced };
+            let cell = MergeCell { g: c.g, vmerge: c.vmerge, fill: c.fill, picture, x: c.x, w: c.w, opening: c.opening, bottom: b.bottom, spaced };
             merge_runs.note(&mut merge_at, cell, (ri, rh), (hx0, hx1), last_of_merge);
             if let Some(e) = b.left.filter(|e| e.is_drawn() && !spaced) {
                 items.push(Placed::Rule { x0, y0, x1: x0, y1, border: e });
@@ -2497,14 +2515,20 @@ struct MergeRuns<'a> {
     cont: &'a [Vec<usize>],
     /// The shading of each grid column's current vertical merge (none for an unshaded one).
     fills: std::collections::HashMap<usize, Rgb>,
+    /// The background picture of each grid column's current vertical merge (none without one).
+    pictures: std::collections::HashMap<usize, &'a wordcraft_doc::props::CellPicture>,
+    story: StoryRef,
+    path: &'a [u32],
 }
 
 /// What [`MergeRuns::note`] reads of a cell.
 #[derive(Clone, Copy)]
-struct MergeCell {
+struct MergeCell<'a> {
     g: usize,
     vmerge: VMerge,
     fill: Option<Rgb>,
+    /// The cell's background picture.
+    picture: Option<&'a wordcraft_doc::props::CellPicture>,
     x: f32,
     w: f32,
     opening: Option<Border>,
@@ -2513,15 +2537,24 @@ struct MergeCell {
     spaced: bool,
 }
 
-impl MergeRuns<'_> {
+impl<'a> MergeRuns<'a> {
     /// Add to `edges` what cell `c` of row `ri` (`rh` tall) gives a merge crossing a page or
     /// column break there: its horizontal borders run from `hx0` to `hx1`.
-    fn note(&mut self, edges: &mut MergeEdges, c: MergeCell, (ri, rh): (usize, f32), (hx0, hx1): (f32, f32), last_of_merge: bool) {
+    fn note(&mut self, edges: &mut MergeEdges, c: MergeCell<'a>, (ri, rh): (usize, f32), (hx0, hx1): (f32, f32), last_of_merge: bool) {
         if c.vmerge == VMerge::Restart {
             match c.fill {
                 Some(f) => self.fills.insert(c.g, f),
                 None => self.fills.remove(&c.g),
             };
+            match c.picture {
+                Some(pic) => self.pictures.insert(c.g, pic),
+                None => self.pictures.remove(&c.g),
+            };
+        }
+        if !last_of_merge {
+            edges.spans.push((c.x, c.w));
+        } else if c.vmerge == VMerge::Continue {
+            edges.ends.push((c.x, c.w));
         }
         if c.spaced {
             return;
@@ -2539,9 +2572,12 @@ impl MergeRuns<'_> {
                 left += self.heights.get(k).copied().unwrap_or(0.0);
                 k += 1;
             }
+            let rect = Rect::new(c.x, 0.0, c.w, left);
             if let Some(color) = self.fills.get(&c.g) {
-                edges.top.push(Placed::Fill { rect: Rect::new(c.x, 0.0, c.w, left), color: *color });
+                edges.top.push(Placed::Fill { rect, color: *color });
             }
+            // Its background picture too, over the shading (#9192).
+            push_cell_picture(&mut edges.top, self.pictures.get(&c.g).copied(), rect, self.story, self.path);
             if let Some(e) = c.opening.filter(Border::is_drawn) {
                 edges.top.push(Placed::Rule { x0: hx0, y0: 0.0, x1: hx1, y1: 0.0, border: e });
             }
@@ -3501,6 +3537,16 @@ const MAX_TILES: usize = 400;
 
 /// A cell's background picture in `rect` (the cell's area): once at its own size where its
 /// alignment puts it, tiled from the cell's top left, or stretched over the cell.
+/// Add a cell's background picture, cut off at the cell's edges `rect`, to `items`.
+fn push_cell_picture(items: &mut Vec<Placed>, pic: Option<&wordcraft_doc::props::CellPicture>, rect: Rect, story: StoryRef, path: &[u32]) {
+    if let Some(pic) = pic {
+        let images = cell_picture(pic, rect, story, path);
+        if !images.is_empty() {
+            items.push(Placed::Clip { rect, spin: wordcraft_geom::Spin::default(), items: images });
+        }
+    }
+}
+
 fn cell_picture(pic: &wordcraft_doc::props::CellPicture, rect: Rect, story: StoryRef, path: &[u32]) -> Vec<Placed> {
     use wordcraft_doc::props::PictureRepeat;
     let [w, h] = pic.size;
