@@ -2501,3 +2501,111 @@ fn shape_fill_takes_a_picture() {
     s.run("select.objects", &json!({"index": 0})).unwrap();
     assert!(s.run("shape.fill", &json!({"picture": {"data": data}})).is_err());
 }
+
+/// Whether the exported page 1 shows a picture border of `rgb` on each side of `r` (just
+/// inside its edge, at the middle of the side), top, right, bottom, left.
+fn border_sides(s: &Session, r: wordcraft_geom::Rect, rgb: [u8; 3]) -> [bool; 4] {
+    let l = s.export_layout();
+    let page = wordcraft_render::render_page(&s.doc, &l.pages[0], 1.0, &Default::default());
+    let at = |x: f32, y: f32| {
+        let i = (y as usize * page.width as usize + x as usize) * 4;
+        page.pixels.get(i..i + 3).is_some_and(|p| p.iter().zip(rgb).all(|(&c, w)| c.abs_diff(w) < 48))
+    };
+    let (mx, my) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    [at(mx, r.y + 1.5), at(r.x + r.w - 1.5, my), at(mx, r.y + r.h - 1.5), at(r.x + 1.5, my)]
+}
+
+/// #9230: Picture Border on two selected pictures draws the whole border round each, at that
+/// picture's own size, for two different pictures, for one picture inserted twice and beside a
+/// photo shown much smaller than its pixels (whose border, drawn in its own pixels, came out
+/// thinner than a screen pixel: only one edge of it showed). One undo step takes both off.
+#[test]
+fn picture_border_reaches_every_side_of_each_selected_picture() {
+    for sizes in [[(20, 10), (40, 30)], [(20, 10), (20, 10)], [(20, 10), (1200, 900)]] {
+        let mut s = Session::new(wordcraft_doc::Document::new());
+        for ((w, h), width) in sizes.into_iter().zip([100, 120]) {
+            let data = super::super::insert::base64_encode(&png(w, h));
+            s.run("insert.picture", &json!({"data": data})).unwrap();
+            s.run("picture.size", &json!({"width": width})).unwrap();
+            s.run("text.insert", &json!({"text": " "})).unwrap();
+        }
+        s.run("select.addObject", &json!({"index": 0})).unwrap();
+        s.run("select.addObject", &json!({"index": 1})).unwrap();
+        let pictures = all_objects(&s);
+        assert_eq!(pictures.len(), 2);
+        let rects: Vec<_> = pictures.iter().map(|(pos, _)| s.layout().find_object(0, |o| o.off == pos.off).unwrap().rect).collect();
+        let blue = [0, 0, 255];
+        for r in &rects {
+            assert_eq!(border_sides(&s, *r, blue), [false; 4]);
+        }
+        s.run("picture.border", &json!({"width": 3, "color": "0000FF"})).unwrap();
+        for (pos, o) in all_objects(&s) {
+            let InlineObject::Image { media, .. } = o else { panic!("a picture") };
+            assert!(s.picture_looks.get(&media).is_some_and(|l| l.border.is_some()), "{pos:?} has its own look with the border");
+        }
+        for (i, r) in rects.iter().enumerate() {
+            let now = s.layout().find_object(0, |o| o.off == pictures[i].0.off).unwrap().rect;
+            assert_eq!((now.w, now.h), (r.w, r.h), "picture {i} keeps its size");
+            assert_eq!(border_sides(&s, now, blue), [true; 4], "picture {i} {sizes:?}: top, right, bottom, left");
+        }
+        s.run("edit.undo", &json!({})).unwrap();
+        for r in &rects {
+            assert_eq!(border_sides(&s, *r, blue), [false; 4], "one undo takes both borders off");
+        }
+    }
+}
+
+/// #9158: with a shape clicked first and two pictures added, the Picture Format commands that
+/// format every picture are on and change both pictures, not the shape; the one-picture ones
+/// (Crop) stay off. With only one picture added, that picture is formatted.
+#[test]
+fn picture_commands_are_on_when_a_shape_was_clicked_first() {
+    let data = super::super::insert::base64_encode(&png(20, 10));
+    let fresh = || {
+        let mut s = Session::new(wordcraft_doc::Document::new());
+        for _ in 0..2 {
+            s.run("insert.picture", &json!({"data": data})).unwrap();
+            s.run("text.insert", &json!({"text": " "})).unwrap();
+        }
+        s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
+        s
+    };
+    let bordered = |s: &Session| {
+        all_objects(s)
+            .into_iter()
+            .filter_map(|(_, o)| match o {
+                InlineObject::Image { media, .. } => Some(s.picture_looks.get(&media).is_some_and(|l| l.border.is_some())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let shape = |s: &Session| all_objects(s).into_iter().find(|(_, o)| matches!(o, InlineObject::Shape { .. })).unwrap();
+    // The Selection Pane index of each picture, and the shape's.
+    let (mut pictures, mut shape_ix) = (Vec::new(), 0);
+    let mut s = fresh();
+    assert_eq!(all_objects(&s).len(), 3);
+    for i in 0..3 {
+        s.run("select.objects", &json!({"index": i})).unwrap();
+        match selected(&s) {
+            Some((_, InlineObject::Image { .. })) => pictures.push(i),
+            _ => shape_ix = i,
+        }
+    }
+    assert_eq!(pictures.len(), 2);
+    for added in [&pictures[..], &pictures[1..]] {
+        let mut s = fresh();
+        s.run("select.objects", &json!({"index": shape_ix})).unwrap();
+        for i in added {
+            s.run("select.addObject", &json!({"index": i})).unwrap();
+        }
+        assert!(matches!(selected(&s), Some((_, InlineObject::Shape { .. }))), "the shape is the main object");
+        let before = shape(&s);
+        assert_eq!(s.why_disabled("picture.border"), None);
+        assert!(s.why_disabled("picture.crop").is_some(), "Crop stays a one-picture command");
+        s.run("picture.border", &json!({"width": 3})).unwrap();
+        let done = bordered(&s);
+        assert_eq!(done.len(), 2);
+        assert_eq!(done.iter().filter(|b| **b).count(), added.len(), "added {added:?}: {done:?}");
+        assert_eq!(shape(&s), before, "the shape is not touched");
+    }
+}
