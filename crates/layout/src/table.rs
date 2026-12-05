@@ -3535,8 +3535,6 @@ fn line_split(para: &ParaLayout, (l0, l1): (usize, usize), y: f32, limit: f32, e
 /// Most copies of a tiled cell picture drawn.
 const MAX_TILES: usize = 400;
 
-/// A cell's background picture in `rect` (the cell's area): once at its own size where its
-/// alignment puts it, tiled from the cell's top left, or stretched over the cell.
 /// Add a cell's background picture, cut off at the cell's edges `rect`, to `items`.
 fn push_cell_picture(items: &mut Vec<Placed>, pic: Option<&wordcraft_doc::props::CellPicture>, rect: Rect, story: StoryRef, path: &[u32]) {
     if let Some(pic) = pic {
@@ -3547,6 +3545,8 @@ fn push_cell_picture(items: &mut Vec<Placed>, pic: Option<&wordcraft_doc::props:
     }
 }
 
+/// A cell's background picture in `rect` (the cell's area): once at its own size where its
+/// alignment puts it, tiled from the cell's top left, or stretched over the cell.
 fn cell_picture(pic: &wordcraft_doc::props::CellPicture, rect: Rect, story: StoryRef, path: &[u32]) -> Vec<Placed> {
     use wordcraft_doc::props::PictureRepeat;
     let [w, h] = pic.size;
