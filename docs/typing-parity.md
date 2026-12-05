@@ -390,7 +390,8 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
   `<<Selection in Document>>` there (WordCraft's rule for those; not compared live). The
   dialog's Text to display shows that placeholder, read-only, for a selection of more than one
   line or holding a picture or field, and for a link holding one (#8286;
-  `two_paragraphs_show_the_placeholder_and_keep_their_text`)
+  `two_paragraphs_show_the_placeholder_and_keep_their_text`). A changed Text to display that
+  is not applied is reported: the status line says so and `insert.link` returns a `warning` (#8541)
   (`a_link_on_a_selection_shows_the_text_to_display`, `a_link_over_two_paragraphs_keeps_their_text`,
   `a_retyped_link_text_is_tracked`, `a_link_keeps_a_selection_it_cannot_retype`).
 - A field covers only its own result: text typed or pasted with the caret just after a field
@@ -997,3 +998,4 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-12-01 | trivial | Left/Right and Ctrl+Left/Right step over tracked text that No Markup, Simple Markup or Original hides, as in Word (#8268) |
 | 2026-12-04 | trivial | Page Up on the first page goes to the story's start and Page Down on the last page to its end (#8200); Left/Right in bidirectional text skip hidden tracked deletions, and enter a shown equation across one; Bold, Italic, Underline and the other toggles on a partly formatted selection follow its first character (#6516); a column selection is not one line of text for Insert › Link (#8581), as in Word (from storytold/wordcraft e874c67147, b6488c5773, a937df1bb7, 04cd0ca6fd, 7612fe17db, 824a5e2c1d, da072c3e74) |
 | 2026-12-04 | trivial | Left/Right follow what the editor shows of tracked deletions, also with deletions in balloons and the Hidden deletion or moved-from mark (#8746, already so here; tests ported); in No Markup they skip a wholly deleted paragraph (#8743), as in Word (from storytold/wordcraft 5ca9917471, 37c8061088) |
+| 2026-12-04 | trivial | Ctrl+K: a changed Text to display that a selection can't take is reported on the status line and as a `warning` in the `insert.link` result (#8541) |
