@@ -1,7 +1,7 @@
 use super::boxes::{Edges, joined};
 use super::ctx::Ctx;
 use super::headers::header_frame_wraps;
-use super::page::{PageBuilder, PageFrame, even_gutter_sect};
+use super::page::{PageBuilder, PageFrame, even_gutter_sect, margin_y};
 use super::placed::Placed;
 use super::table_flow::footer_body_wraps;
 use super::{
@@ -117,7 +117,7 @@ pub(crate) fn place_cell_floats_on_pages(ctx: &Ctx, pages: &mut [crate::Page], s
     for page in pages {
         let Some((_, sect)) = sections.get(page.section) else { continue };
         let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
-        let frame = PageFrame { sect, margin_top: None, origin: (0.0, 0.0), number: page.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
+        let frame = PageFrame { sect, margin_area: None, origin: (0.0, 0.0), number: page.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
         // Each object to move: where it is (paragraph and offset), its text boxes' stories, by how much.
         let mut moves: Vec<(Path, usize, Vec<u32>, f32, f32)> = Vec::new();
         for item in &page.items {
@@ -212,14 +212,9 @@ pub(crate) fn float_rect(frame: Option<PageFrame>, col: (f32, f32), y0: f32, w: 
     };
     let page_y = |f: &PageFrame| {
         let s = f.sect;
-        let top = f.margin_top.unwrap_or(s.margin_top.abs());
         match float.v_rel {
             Anchor::Page => Some((0.0, s.page_h)),
-            Anchor::Margin => {
-                let mut reference = s.clone();
-                reference.margin_top = top;
-                Some((top, reference.text_height()))
-            }
+            Anchor::Margin => Some(margin_y(f)),
             Anchor::TopMargin | Anchor::InsideMargin => Some((0.0, s.margin_top.abs())),
             Anchor::BottomMargin | Anchor::OutsideMargin => Some((s.page_h - s.margin_bottom.abs(), s.margin_bottom.abs())),
             _ => None,
@@ -693,7 +688,7 @@ pub(crate) fn place_late(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, oi:
     let Some((w, h, float)) = floating(o) else { return };
     let h = ctx.float_height(o, w, h);
     let even = even_gutter_sect(ctx.even_gutter, pb.sect, pb.number);
-    let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
+    let frame = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
     let rect = clamp_wrapping_para_float(
         float_rect(Some(frame), (pb.col_x(), pb.col_w()), top, w, h, float),
         o,
@@ -932,7 +927,7 @@ fn place_anchored(
     let top = y0 - before;
     let text_before = top > pb.top + 0.5 || pb.col > 0;
     let even = even_gutter_sect(ctx.even_gutter, pb.sect, pb.number);
-    let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
+    let frame = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
     // An object left out of the layout (hidden, or deleted in the final text) is not placed, so
     // it takes no room either.
     let left_out = left_out_objects(ctx.doc, p, None, ctx.opts.show_hidden, ctx.hide_deleted);
@@ -1075,7 +1070,7 @@ fn replace_from_first_line(
     let page = pb.pages.len().saturating_sub(1);
     let top = y0 - before;
     let text_before = top > pb.top + 0.5 || pb.col > 0;
-    let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let frame = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
     let line = y0 + lead - 0.5;
     for (oi, o) in p.objects.iter().enumerate() {
         let Some((_, _, float)) = floating(o) else { continue };

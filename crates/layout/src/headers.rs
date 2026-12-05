@@ -277,8 +277,9 @@ fn header_obstacles(ctx: &mut Ctx, pb: &PageBuilder) -> (Vec<Rect>, Vec<WrapArea
     let x = sect.text_left(ctx.mirror);
     let body_top = page.body.y;
     let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
-    let frame = PageFrame { sect, margin_top: Some(page.body.y), origin: (x, sect.header), number: page.number, mirror: ctx.mirror }
-        .gutter_moved(even.as_ref());
+    let frame =
+        PageFrame { sect, margin_area: Some((page.body.y, page.body.bottom())), origin: (x, sect.header), number: page.number, mirror: ctx.mirror }
+            .gutter_moved(even.as_ref());
     let base = hf.defining_width(false, page.section, Some(id));
     let counters = std::mem::take(&mut ctx.counters);
     let boxes = std::mem::take(&mut ctx.boxes);
@@ -637,12 +638,38 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
         {
             let blocks = part.blocks.clone();
             let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
-            let frame = PageFrame { sect, margin_top: Some(page.body.y), origin: (x, sect.header), number: page.number, mirror: ctx.mirror }
-                .gutter_moved(even.as_ref());
+            let frame = PageFrame {
+                sect,
+                margin_area: Some((page.body.y, page.body.bottom())),
+                origin: (x, sect.header),
+                number: page.number,
+                mirror: ctx.mirror,
+            }
+            .gutter_moved(even.as_ref());
             let base = hf.defining_width(false, page.section, hid);
-            let (mut items, behind, front, _) = with_pin(ctx, id, sect, page.number, frame.margin_top, |ctx| {
-                with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, Some(frame))).items)
-            });
+            let lay_header = |ctx: &mut Ctx, frame: PageFrame| {
+                with_pin(ctx, id, sect, page.number, frame.margin_area, |ctx| {
+                    with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, Some(frame))))
+                })
+            };
+            // List counters and equation numbers before the header, so a second layout counts
+            // from the same place and only the layout kept advances them.
+            let before = (ctx.counters.clone(), ctx.eq_count);
+            let (mut laid, mut behind, mut front, _) = lay_header(ctx, frame);
+            // The body top was measured with the declared margins (`body_top_for`). If the rendered
+            // area moves a wrapping Margin-anchored object into the header's text and the header
+            // grows past that body top, keep the measured layout: its text can't run into the body.
+            if sect.header + laid.height > page.body.y + 0.01 {
+                let rendered = (std::mem::replace(&mut ctx.counters, before.0), ctx.eq_count);
+                ctx.eq_count = before.1;
+                let measured = lay_header(ctx, PageFrame { margin_area: None, ..frame });
+                if measured.0.height < laid.height - 0.01 {
+                    (laid, behind, front, _) = measured;
+                } else {
+                    (ctx.counters, ctx.eq_count) = rendered;
+                }
+            }
+            let mut items = laid.items;
             if !sect.top_exact()
                 && let Some(cut) = half_page_cut(&items, StoryRef::Part(id), &blocks, sect.page_h)
             {
@@ -664,9 +691,9 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
                 with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, None)).height)
             });
             let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
-            let frame = PageFrame { sect, margin_top: None, origin: (x, sect.page_h - sect.footer - h), number: page.number, mirror: ctx.mirror }
+            let frame = PageFrame { sect, margin_area: None, origin: (x, sect.page_h - sect.footer - h), number: page.number, mirror: ctx.mirror }
                 .gutter_moved(even.as_ref());
-            let (mut items, behind, front, _) = with_pin(ctx, id, sect, page.number, frame.margin_top, |ctx| {
+            let (mut items, behind, front, _) = with_pin(ctx, id, sect, page.number, frame.margin_area, |ctx| {
                 with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, Some(frame))).items)
             });
             for it in &mut items {
