@@ -943,6 +943,42 @@ fn paragraph_dialog_special_box_over_differing_first_line_indents() {
     assert_eq!((0..3).map(|i| para_props(h.state(), i).indent_first).collect::<Vec<_>>(), [Some(-36.0); 3]);
 }
 
+// ---------------------------------------------------------------- Font
+
+#[test]
+fn font_dialog_shows_the_east_asian_theme_face_and_only_replaces_it_when_edited() {
+    use std::sync::Arc;
+    use wordcraft_doc::props::ThemeFont;
+    use wordcraft_doc::{Path, StoryRef};
+
+    let mut app = app_with("Example");
+    let doc = &mut app.session.doc;
+    Arc::make_mut(&mut doc.styles).default_chr.font_ea = Some("Times New Roman".into());
+    doc.passthrough.insert("wordcraft:theme.fonts".into(), Arc::new(b"minor\tface\tea\tExample CJK Face\n".to_vec()));
+    let para = doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    para.format(0, para.len(), &|props| props.font_ea_theme = Some(ThemeFont::MinorEastAsia)).unwrap();
+    app.session.touch();
+    app.run("select.all", json!({})).unwrap();
+    let props_at_start = |app: &WordApp| app.session.doc.para_at(&Pos::body(0, 0)).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
+
+    let Some(d) = Dialog::open("font", &mut app) else { panic!("no font dialog") };
+    let Dialog::Font { asian, font_ea, .. } = &d else { panic!() };
+    assert!(*asian);
+    assert_eq!(font_ea, "Example CJK Face");
+    apply_font(&mut app, &d);
+    let props = props_at_start(&app);
+    assert_eq!(props.font_ea_theme, Some(ThemeFont::MinorEastAsia), "unchanged OK keeps the theme slot");
+    assert!(props.font_ea.is_none(), "the inherited name stays inherited");
+
+    let Some(mut d) = Dialog::open("font", &mut app) else { panic!("no font dialog") };
+    let Dialog::Font { font_ea, .. } = &mut d else { panic!() };
+    *font_ea = "Times New Roman".into();
+    apply_font(&mut app, &d);
+    let props = props_at_start(&app);
+    assert_eq!(props.font_ea.as_deref(), Some("Times New Roman"));
+    assert!(props.font_ea_theme.is_none(), "choosing the inherited name makes it an explicit replacement");
+}
+
 #[test]
 fn font_dialog_sets_the_asian_and_latin_fonts_separately() {
     // #505: the Asian text font box and the Latin text font box each set their own font, and
