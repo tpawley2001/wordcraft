@@ -125,8 +125,9 @@ fn mark_base(base: Option<(usize, char)>, mark: bool, i: usize, c: char, dc: cha
 /// Whether `c` is set at the small-capitals size. Small Caps draws lowercase letters, and the space
 /// and ideographic space, at that size, as Word does; a no-break space, digits and punctuation keep
 /// the full size, and All Caps wins over Small Caps (#7062). A mark is set like the character it
-/// belongs to (the open segment `cur`), as for `complex`, so the two stay in one shaping run and
-/// its cluster is matched whole (#7865).
+/// belongs to (the open segment `cur`), as for `complex`, even when the run's font already draws
+/// the mark, so the two stay in one shaping run, can compose or position together, and match
+/// their cluster whole (#7865, #8571).
 fn small_key(cur: Option<SegKey>, mark: bool, rc: &ResolvedChar, c: char) -> bool {
     match cur {
         Some(k) if mark => k.small,
