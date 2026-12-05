@@ -2,8 +2,8 @@ use super::boxes::{Edges, frame_float, joined, push_para};
 use super::cache::has_page_number_fields;
 use super::ctx::Ctx;
 use super::floats::{
-    AnchoredFloat, FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting, float_rect,
-    floating, goes_with_mark, late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past, wrap_area,
+    AnchoredFloat, FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting,
+    float_rect, floating, goes_with_mark, late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past, wrap_area,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
 use super::page::{BreakSpot, PageBuilder, PageFrame, even_gutter_sect, item_bottom};
