@@ -12437,6 +12437,45 @@ fn multiple_spacing_adds_a_multiple_of_the_tallest_run_not_of_the_mixed_line() {
     }
 }
 
+#[test]
+fn multiple_spacing_adds_a_multiple_of_the_tallest_run_not_of_the_mixed_line_upstream() {
+    // #8557: with a picture taller than the text the extra is still the tallest run's.
+    // A line mixing fonts is taller than either font's own line; Word adds (m - 1) x the tallest
+    // run's own height to it, not (m - 1) x the line's (Word for Mac and Windows: 10pt Times New
+    // Roman with 10pt Courier New, 18.09pt at 1.5 spacing where 1.5 x the 12.34pt line gives 18.51).
+    let font = |(f, size): (&str, f32)| wordcraft_doc::CharProps { font: Some(f.into()), size: Some(size), ..Default::default() };
+    let height = |fonts: &[(&str, f32)], m: f32, with_picture: bool| {
+        let mut p = wordcraft_doc::Paragraph::with_text("run ", font(fonts[0]));
+        for &f in &fonts[1..] {
+            p.append(wordcraft_doc::Paragraph::with_text("run ", font(f)));
+        }
+        if with_picture {
+            p.insert_object(p.len(), picture(30.0, 40.0, Default::default()), &font(fonts[0])).unwrap();
+        }
+        p.props = ParaProps { line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(m)), ..Default::default() };
+        let mut d = Document::new();
+        d.body = vec![wordcraft_doc::para_block(p)];
+        let l = lay(&d);
+        l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.lines[0].height) } else { None }).unwrap()
+    };
+    // The larger sans has the taller ascent, the serif the deeper descent.
+    let (sans, serif) = (("Inter", 12.0), ("Source Serif 4", 10.5));
+    let tallest = height(&[sans], 1.0, false).max(height(&[serif], 1.0, false));
+    let mixed = height(&[sans, serif], 1.0, false);
+    assert!(mixed > tallest + 0.1, "the fonts don't make a taller line together: {mixed} vs {tallest}");
+    let with_picture = height(&[sans, serif], 1.0, true);
+    assert!(with_picture > mixed, "the tall picture raises the line height");
+    for (with_picture, single_height) in [(false, mixed), (true, with_picture)] {
+        for m in [1.5, 2.0] {
+            let got = height(&[sans, serif], m, with_picture);
+            assert!(
+                (got - (single_height + (m - 1.0) * tallest)).abs() < 0.01,
+                "{m}, picture {with_picture}: {got}, line {single_height}, tallest run {tallest}"
+            );
+        }
+    }
+}
+
 /// The body line starts of `d` laid out with a right margin of `m` points.
 fn body_line_starts(d: &Document, m: f32) -> Vec<usize> {
     let mut d = d.clone();

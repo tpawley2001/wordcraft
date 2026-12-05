@@ -991,7 +991,9 @@ impl DocLayout {
     /// along-line coordinate. Only lines of the same flow count (the paragraphs of one story
     /// level or of one table cell, not another cell's). Past the caret's page's last (or first)
     /// line of the flow it goes on to the next (previous) page that has lines of the flow, so
-    /// `None` only at the first/last line of the whole flow.
+    /// `None` only at the first/last line of the whole flow. Only the body flows from page to
+    /// page: in any other story (laid out again on every page) it stops at the first/last line
+    /// on the page.
     pub fn turned_line(&self, pos: &Pos, goal: Option<f32>, next: bool, page_hint: usize) -> Option<(Pos, f32)> {
         let c = self.caret_on(pos, page_hint)?;
         let flow_on = |page: usize| -> Vec<(&Path, &std::sync::Arc<ParaLayout>, usize)> {
@@ -1020,6 +1022,9 @@ impl DocLayout {
         let on_page = if next { lines.get(here + 1) } else { here.checked_sub(1).and_then(|i| lines.get(i)) };
         let (path, para, li) = match on_page {
             Some(&found) => found,
+            // A header, a footer or a text box in one is laid out again on every page, so the
+            // adjacent page holds the caret's own lines again.
+            None if pos.story != StoryRef::Body => return None,
             None => {
                 // The next (previous) page with lines of this flow: a page holding only a
                 // float, say, has none.
