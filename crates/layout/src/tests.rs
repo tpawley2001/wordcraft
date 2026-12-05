@@ -16,6 +16,7 @@ mod autospace;
 mod autospace_legacy_lists;
 mod balance_compat14_end;
 mod balance_dbcs_char_spacing;
+mod balance_kept_tail_fallback;
 mod balance_pinned_floats;
 mod balance_sbcs_spaces;
 mod balance_widow_mode14;
