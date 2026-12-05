@@ -442,6 +442,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
+    /// A symlink beside the write root that leads into it is not inside the root: writing would replace the link.
+    #[cfg(unix)]
+    #[test]
+    fn a_sibling_symlink_into_the_write_root_is_rejected() {
+        let (base, roots) = folders("sibling-link");
+        let link = base.join("evil");
+        std::os::unix::fs::symlink(base.join("out"), &link).unwrap();
+        let e = roots.check(&s(link), Access::Write).unwrap_err();
+        assert!(e.contains("outside the write root"), "{e}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     #[test]
     fn scopes_nest_and_stay_on_their_thread() {
         let (base, roots) = folders("scopes");
