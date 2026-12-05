@@ -16,6 +16,26 @@ fn utf16(b: &[u8], le: bool) -> String {
     String::from_utf16_lossy(&units)
 }
 
+const UTF32_LE_BOM: &[u8] = &[0xFF, 0xFE, 0x00, 0x00];
+const UTF32_BE_BOM: &[u8] = &[0x00, 0x00, 0xFE, 0xFF];
+
+/// UTF-32 code units; one that isn't a character reads as U+FFFD, trailing bytes are dropped.
+fn utf32(b: &[u8], le: bool) -> String {
+    b.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| char::from_u32(if le { u32::from_le_bytes(*c) } else { u32::from_be_bytes(*c) }).unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+/// `b` read as UTF-32 when it starts with a UTF-32 byte-order mark (either one).
+fn decode_utf32_bom(b: &[u8]) -> Option<String> {
+    if let Some(rest) = b.strip_prefix(UTF32_LE_BOM) {
+        return Some(utf32(rest, true));
+    }
+    b.strip_prefix(UTF32_BE_BOM).map(|rest| utf32(rest, false))
+}
+
 /// UTF-16 without a BOM, told by its zero bytes: `Some(true)` little-endian, `Some(false)`
 /// big-endian.
 fn unmarked_utf16(b: &[u8]) -> Option<bool> {
@@ -42,7 +62,7 @@ fn unmarked_utf16(b: &[u8]) -> Option<bool> {
 /// other control characters in its first 64 KB. PDFs are refused by their signature (they
 /// start as text). An empty file is text.
 pub fn is_text(b: &[u8]) -> bool {
-    if b.starts_with(&[0xEF, 0xBB, 0xBF]) || b.starts_with(&[0xFF, 0xFE]) || b.starts_with(&[0xFE, 0xFF]) {
+    if b.starts_with(&[0xEF, 0xBB, 0xBF]) || b.starts_with(UTF32_BE_BOM) || b.starts_with(&[0xFF, 0xFE]) || b.starts_with(&[0xFE, 0xFF]) {
         return true;
     }
     if b.starts_with(b"%PDF-") {
@@ -63,9 +83,12 @@ pub fn is_text(b: &[u8]) -> bool {
     sample.iter().filter(|c| odd(u32::from(**c))).count().saturating_mul(100) <= sample.len()
 }
 
-/// Decode text bytes: BOMs first, then UTF-16 without BOM (by its zero bytes), UTF-8, and the
+/// Decode text bytes: BOMs first (UTF-32 before UTF-16), then UTF-16 without BOM (by its zero bytes), UTF-8, and the
 /// legacy encoding the bytes look like ([`legacy`]) as the last resort.
 pub fn decode(b: &[u8]) -> String {
+    if let Some(s) = decode_utf32_bom(b) {
+        return s;
+    }
     if let Some(rest) = b.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(rest).into_owned();
     }
@@ -108,8 +131,17 @@ fn legacy_guess(b: &[u8]) -> &'static encoding_rs::Encoding {
 
 /// Decode bytes in a named encoding (a WHATWG label such as `gbk`, `gb18030`, `big5`,
 /// `shift_jis`, `euc-kr`, `utf-16le`, `windows-1251`); `None` when the label isn't known.
+/// UTF-32 is read too: `utf-32le` and `utf-32be` drop their own BOM, and the generic `utf-32`
+/// honours either BOM and reads little-endian without one.
 pub fn decode_as(b: &[u8], label: &str) -> Option<String> {
-    let enc = encoding_rs::Encoding::for_label(label.trim().as_bytes())?;
+    let clean = label.trim().to_ascii_lowercase();
+    match clean.as_str() {
+        "utf-32" => return Some(decode_utf32_bom(b).unwrap_or_else(|| utf32(b, true))),
+        "utf-32le" => return Some(utf32(b.strip_prefix(UTF32_LE_BOM).unwrap_or(b), true)),
+        "utf-32be" => return Some(utf32(b.strip_prefix(UTF32_BE_BOM).unwrap_or(b), false)),
+        _ => {}
+    }
+    let enc = encoding_rs::Encoding::for_label(clean.as_bytes())?;
     Some(enc.decode(b).0.into_owned())
 }
 
@@ -162,11 +194,11 @@ pub fn import(bytes: &[u8]) -> Document {
     text_document(&decode(bytes))
 }
 
-/// One paragraph per line of decoded `text`; control characters other than tab and form feed
-/// are dropped.
+/// One paragraph per line of decoded `text`; control characters other than tab, vertical tab
+/// (a line break), form feed (a page break) and U+000E (a column break) are dropped.
 fn text_document(text: &str) -> Document {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let clean: String = text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\u{000C}')).collect();
+    let clean: String = text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\u{000B}' | '\u{000C}' | '\u{000E}')).collect();
     Document::from_text(&clean)
 }
 
@@ -225,23 +257,35 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
             }
             FBlock::Table(t) => {
                 lists.reset();
+                let cols = t.cols();
                 for row in &t.rows {
-                    let cells: Vec<String> = row
-                        .iter()
-                        .map(|c| {
-                            if depth > 8 {
-                                return String::new();
-                            }
+                    let mut cells: Vec<String> = Vec::new();
+                    for c in row {
+                        if c.covered || depth > 8 {
+                            cells.push(String::new());
+                        } else {
                             let mut v = Vec::new();
                             blocks_text(&c.blocks, &mut v, &mut ListCounter::default(), depth + 1);
-                            v.join(" ")
-                        })
-                        .collect();
+                            cells.push(cell_text(&v.join(" ")));
+                        }
+                        // A merged cell keeps the columns it covers, so the next cell stays in its column.
+                        for _ in 1..c.colspan.clamp(1, 63) {
+                            cells.push(String::new());
+                        }
+                    }
+                    cells.resize(cols, String::new());
                     out.push(cells.join("\t"));
                 }
             }
         }
     }
+}
+
+/// A table cell's text on one line of the row: each tab, line end, line break, column break
+/// and page break (a CRLF counts as one) becomes one space, so the row's tabs and lines stay
+/// the table's; every other character, spaces and no-break spaces included, is kept as it is.
+fn cell_text(s: &str) -> String {
+    s.replace("\r\n", " ").replace(['\t', '\r', '\n', '\u{000B}', '\u{000C}', '\u{000E}'], " ")
 }
 
 /// The document's lines as plain text (a line break inside a paragraph is a CRLF).
@@ -499,4 +543,76 @@ pub fn unencodable(text: &str, o: &TxtSaveOptions) -> Vec<usize> {
         }
     }
     bad
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Cell, FTable, Fmt, Para};
+    use wordcraft_doc::StoryRef;
+
+    #[test]
+    fn test_utf32_bom_decode_and_sniffing() {
+        let mut u32le = vec![0xFF, 0xFE, 0x00, 0x00];
+        for c in "Hello \u{1F980}".chars() {
+            u32le.extend((c as u32).to_le_bytes());
+        }
+        assert!(is_text(&u32le));
+        assert_eq!(decode(&u32le), "Hello \u{1F980}");
+        assert_eq!(decode_as(&u32le, "utf-32"), Some("Hello \u{1F980}".into()));
+        assert_eq!(decode_as(&u32le, "utf-32le"), Some("Hello \u{1F980}".into()));
+        assert_eq!(decode_as(&u32le[4..], "utf-32"), Some("Hello \u{1F980}".into()));
+
+        let mut u32be = vec![0x00, 0x00, 0xFE, 0xFF];
+        for c in "World \u{1F30D}".chars() {
+            u32be.extend((c as u32).to_be_bytes());
+        }
+        assert!(is_text(&u32be));
+        assert_eq!(decode(&u32be), "World \u{1F30D}");
+        assert_eq!(decode_as(&u32be, "utf-32"), Some("World \u{1F30D}".into()));
+        assert_eq!(decode_as(&u32be, "utf-32be"), Some("World \u{1F30D}".into()));
+    }
+
+    #[test]
+    fn test_import_preserves_soft_breaks() {
+        let raw = b"Line 1\x0BSoft break\x0ECol break";
+        let doc = import(raw);
+        let text = doc.plain_text(StoryRef::Body);
+        assert_eq!(text, "Line 1\u{000B}Soft break\u{000E}Col break");
+    }
+
+    fn text_cell(s: &str) -> Cell {
+        let mut c = Cell::default();
+        let mut p = Para::default();
+        p.push_text(s, &Fmt::default());
+        c.blocks.push(FBlock::Para(p));
+        c
+    }
+
+    fn table_lines(rows: Vec<Vec<Cell>>) -> Vec<String> {
+        let t = FTable { rows, ..Default::default() };
+        let mut out = Vec::new();
+        blocks_text(&[FBlock::Table(t)], &mut out, &mut ListCounter::default(), 0);
+        out
+    }
+
+    /// Upstream's colspan / covered-cell test. Its first cell's tab and line break each become
+    /// one space here (upstream collapsed every run of white space, #9069).
+    #[test]
+    fn test_table_export_colspan_covered_and_newline_cleaning() {
+        let c1 = Cell { colspan: 2, ..text_cell("Merged\nHeader\tItem") };
+        let c3 = Cell { covered: true, ..Default::default() };
+        let out = table_lines(vec![vec![c1, text_cell("Col 3")], vec![c3, text_cell("Row 2 Col 2"), text_cell("Row 2 Col 3")]]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0], "Merged Header Item\t\tCol 3");
+        assert_eq!(out[1], "\tRow 2 Col 2\tRow 2 Col 3");
+    }
+
+    /// A cell keeps its own spaces (repeated, leading, trailing, no-break); only a tab or a line
+    /// break, which would split the row, becomes one space.
+    #[test]
+    fn table_cells_keep_their_own_spaces() {
+        let out = table_lines(vec![vec![text_cell("a\u{00A0}b  c "), text_cell("x\ty"), text_cell("x\ny")]]);
+        assert_eq!(out, ["a\u{00A0}b  c \tx y\tx y"]);
+    }
 }
