@@ -943,7 +943,7 @@ fn beside_pictures(ctx: &Ctx, pb: &mut PageBuilder, r: Rect, overlap: bool) -> R
     if moved.right() > col_right + 0.5 { r } else { moved }
 }
 
-fn placed_intersects(item: &Placed, rect: &Rect) -> bool {
+pub(crate) fn placed_intersects(item: &Placed, rect: &Rect) -> bool {
     match item {
         Placed::Lines { para, l0, l1, x, y, .. } => para.lines.get(*l0..*l1).is_some_and(|lines| {
             lines.iter().enumerate().any(|(offset, line)| {

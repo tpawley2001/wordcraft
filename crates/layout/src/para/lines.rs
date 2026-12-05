@@ -2521,8 +2521,16 @@ const MIN_SPAN_OBJECT: f32 = 18.0;
 /// only half that: 9pt fits, 8.95pt doesn't.
 const MIN_SPAN_CONTOUR_OLD: f32 = 9.0;
 
+/// Narrowest span text flows into beside a text frame, points. Word for Windows leaves a gap of
+/// 63pt beside a frame (its distance from text taken off) empty and fills one of 81pt, on either
+/// side and for a framed paragraph or table alike (#2523); an inch is between.
+pub(crate) const FRAME_MIN_SPAN: f32 = 72.0;
+
 /// The narrowest span text goes into beside `e`, with Word 2013 layout or later (`current`).
 fn min_span(e: &Exclusion, current: bool) -> f32 {
+    if e.frame {
+        return FRAME_MIN_SPAN;
+    }
     match (e.table, e.tight) {
         (true, _) => MIN_SPAN,
         (false, true) if !current => MIN_SPAN_CONTOUR_OLD,
@@ -2721,7 +2729,18 @@ mod tests {
 
     /// An exclusion from the row's left edge to `right`, 100pt tall.
     fn area(right: f32, table: bool, tight: bool) -> Exclusion {
-        Exclusion { top: 0.0, bottom: 100.0, left: 0.0, right, top_bottom: false, contour: None, side: WrapText::BothSides, table, tight }
+        Exclusion {
+            top: 0.0,
+            bottom: 100.0,
+            left: 0.0,
+            right,
+            top_bottom: false,
+            contour: None,
+            side: WrapText::BothSides,
+            table,
+            tight,
+            frame: false,
+        }
     }
 
     /// Whether a line at the top of a 100pt row finds a span `gap` points wide beside `e`.

@@ -84,6 +84,10 @@ pub(crate) struct Ctx<'a> {
     pub(crate) table_keys: Vec<(para::CellText, u64)>,
     /// Body blocks collapsed headings hide ([`outline::folded`]; empty when none are hidden).
     pub(crate) folded: Vec<bool>,
+    /// The last body paragraph placed in a text frame and where its run of paragraphs with the
+    /// same frame starts (see `flow::place_framed_para`), so the next one finds the run's start
+    /// without scanning back.
+    pub(crate) frame_run: Option<(usize, usize)>,
     /// While a header or footer with tables is laid out: its page, for floats in its cells placed
     /// on the page (see [`with_pin`]).
     pub(crate) pin: Option<Pin>,
@@ -738,6 +742,7 @@ mod tests {
             quiet_marks: Vec::new(),
             stacked_marks: Vec::new(),
             mirror: false,
+            frame_run: None,
             even_gutter: false,
             table_keys: Vec::new(),
             pin: None,
