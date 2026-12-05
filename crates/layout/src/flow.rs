@@ -259,7 +259,7 @@ fn place_framed_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: 
         None => y,
     };
     let float = frame_float(&fr);
-    let mut page = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let mut page = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
     let mut r = float_rect(Some(page), (col_x, col_w), pb.y, fw, h, &float);
     // Like a floating table (#534), a frame that doesn't fit below the text before it moves to the
     // next page with its paragraphs: one placed relative to the paragraph when it would run off
@@ -276,7 +276,7 @@ fn place_framed_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: 
             pb.advance(block, body_top);
             // Its PAGE fields show the page it moved to (#2406 review).
             ctx.fields.page = pb.number;
-            page = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+            page = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
             r = float_rect(Some(page), (pb.col_x(), pb.col_w()), pb.y, fw, h, &float);
         }
     }
