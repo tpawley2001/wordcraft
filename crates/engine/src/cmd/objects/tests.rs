@@ -657,6 +657,44 @@ fn picture_border_applies_to_every_selected_picture() {
     assert_eq!(media(&s), [false, false]);
 }
 
+/// #9231: Picture Border's colour keeps the border's width and its weights keep the colour, as in
+/// Word; No Outline (`"color": null`) removes the border, and one undo brings it back.
+#[test]
+fn picture_border_keeps_colour_and_width_and_can_be_removed() {
+    let data = super::super::insert::base64_encode(&png(20, 10));
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("insert.picture", &json!({"data": data})).unwrap();
+    let border = |s: &Session| match selected(s) {
+        Some((_, InlineObject::Image { media, .. })) => s.picture_looks.get(&media).and_then(|l| l.border),
+        _ => None,
+    };
+    let rgb = |hex: &str| Rgb::parse(hex).unwrap();
+    let (red, blue, green) = (rgb("FF0000"), rgb("0000FF"), rgb("00FF00"));
+    let fresh = |s: &mut Session| {
+        s.run("picture.border", &json!({"color": null})).unwrap();
+        assert_eq!(border(s), None);
+    };
+    fresh(&mut s);
+    s.run("picture.border", &json!({"width": 4})).unwrap();
+    assert_eq!(border(&s), Some((Rgb::BLACK, 4)), "a new border is black");
+    s.run("picture.border", &json!({"color": "FF0000", "width": 2})).unwrap();
+    s.run("picture.border", &json!({"width": 8})).unwrap();
+    assert_eq!(border(&s), Some((red, 8)), "a width keeps the colour");
+    fresh(&mut s);
+    s.run("picture.border", &json!({"color": "0000FF"})).unwrap();
+    assert_eq!(border(&s), Some((blue, 4)), "a new coloured border takes the default width");
+    s.run("picture.border", &json!({"color": "FF0000", "width": 2})).unwrap();
+    s.run("picture.border", &json!({"color": "0000FF"})).unwrap();
+    assert_eq!(border(&s), Some((blue, 2)), "a colour keeps the width");
+    s.run("picture.border", &json!({"color": "00FF00", "width": 3})).unwrap();
+    assert_eq!(border(&s), Some((green, 3)));
+    s.run("picture.border", &json!({"color": "FF0000", "width": 2})).unwrap();
+    s.run("picture.border", &json!({"color": null})).unwrap();
+    assert_eq!(border(&s), None, "No Outline removes the border");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(border(&s), Some((red, 2)), "undo brings the border back");
+}
+
 /// #2019: Insert › Shapes adds each new shape beside the selected one, as Word draws it, so
 /// shapes inserted in a row are all kept (the second used to replace the first, which stays
 /// selected after its insert). Selected text stays too, and the new shape is selected.

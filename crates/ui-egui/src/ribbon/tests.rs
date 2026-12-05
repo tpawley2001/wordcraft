@@ -1158,6 +1158,47 @@ fn picture_format_leaves_a_tiny_picture_alone() {
     assert_eq!(h.state().session.undo_depth(), undo, "no undo step");
 }
 
+/// #9231: Picture Format › Picture Border offers No Outline and the colour palette, as Word's
+/// does; a colour sets the selected picture's border colour and a weight keeps it.
+#[test]
+fn picture_border_menu_offers_no_outline_and_colours() {
+    use egui_kittest::kittest::{By, Queryable};
+    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    a.run("insert.picture", json!({"data": png_data()})).unwrap();
+    let border = |a: &crate::WordApp| match wordcraft_engine::cmd::objects::selected(&a.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Image { media, .. })) => a.session.picture_looks.get(&media).and_then(|l| l.border),
+        _ => None,
+    };
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(2000.0, 700.0))
+        .build_ui_state(|ui, app: &mut crate::WordApp| super::picture::picture_format(app, ui), a);
+    h.run();
+    let open = |h: &mut egui_kittest::Harness<'_, crate::WordApp>| {
+        h.get(By::new().label("Picture border")).click();
+        h.run_steps(2);
+    };
+    open(&mut h);
+    assert!(h.query(By::new().label_contains("No Outline")).is_some(), "No Outline");
+    // Standard Colors' first swatch, named by its hex.
+    h.get(By::new().label("#C00000")).click();
+    h.run_steps(3);
+    let red = wordcraft_doc::Rgb::parse("C00000").unwrap();
+    assert_eq!(border(h.state()).map(|b| b.0), Some(red), "a colour sets the border colour");
+    open(&mut h);
+    h.get(By::new().label_contains("Thick")).click();
+    h.run();
+    let (colour, thick) = border(h.state()).unwrap();
+    assert_eq!(colour, red, "a weight keeps the colour");
+    open(&mut h);
+    h.get(By::new().label_contains("Thin")).click();
+    h.run();
+    assert!(border(h.state()).is_some_and(|(c, w)| c == red && w < thick));
+    open(&mut h);
+    h.get(By::new().label_contains("No Outline")).click();
+    h.run();
+    assert_eq!(border(h.state()), None, "No Outline removes the border");
+}
+
 /// #3242: Align used to run `arrange.align` directly with no `value`, which always centers
 /// (`crates/engine/src/cmd/objects.rs`) — there was no way to reach Left or Right from the
 /// ribbon short of dragging. Align now opens a menu, like Word's own Align dropdown.

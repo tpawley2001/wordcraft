@@ -197,13 +197,23 @@ pub fn specs() -> Vec<CommandSpec> {
         .when(has_any_picture),
         CommandSpec::new("picture.border", "Picture Border", "Picture Format › Picture Styles", |s, v| {
             each_picture(s, |s| {
-                let c = p::str(v, "color").and_then(Rgb::parse).unwrap_or(Rgb::BLACK);
-                let w = p::u64(v, "width").unwrap_or(4).clamp(1, 200) as u32;
-                // Replaces the picture's border, keeping its style (#2052).
-                relook(s, move |l| l.border = Some((c, w)))
+                // `"color": null` is No Outline; a colour alone keeps the width and a width
+                // alone keeps the colour, as Word's Picture Border menu does (#9231). The
+                // picture's style is kept (#2052).
+                let remove = v.get("color").is_some_and(serde_json::Value::is_null);
+                let c = p::str(v, "color").and_then(Rgb::parse);
+                let w = p::u64(v, "width").map(|w| w.clamp(1, 200) as u32);
+                relook(s, move |l| {
+                    l.border = if remove {
+                        None
+                    } else {
+                        let (c0, w0) = l.border.unwrap_or((Rgb::BLACK, 4));
+                        Some((c.unwrap_or(c0), w.unwrap_or(w0)))
+                    }
+                })
             })
         })
-        .params(r#"{"color"?: "RRGGBB", "width"?: px} (px as the picture is shown, at 96 ppi, whatever its own pixels; replaces the picture's border)"#)
+        .params(r#"{"color"?: "RRGGBB"|null, "width"?: px 1–200} (px as the picture is shown, at 96 ppi, whatever its own pixels; a colour keeps the border's width, a width keeps its colour; a new border is black, 4 px; null removes it)"#)
         .when(has_any_picture),
         CommandSpec::new("arrange.rotate", "Rotate", "Layout › Arrange", |s, v| {
             // Turns and flips are the object's angle and mirroring (DrawingML `a:xfrm`): the
