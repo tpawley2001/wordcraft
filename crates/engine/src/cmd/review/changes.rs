@@ -460,8 +460,18 @@ fn resolve_all(s: &mut Session, accept: bool) -> CmdResult {
     // content-control run properties) and compact/remap the table; clear it directly when none
     // survive.
     retain::retain_referenced_revisions(&mut s.doc);
+    set_sel_offsets(s, offsets);
     s.clamp_selection();
     sel_result(s)
+}
+
+/// Put each selection end at its offset in the resolved text. `remap_sel_after_para` keeps
+/// `offsets` in step with the ends it moves; an end whose paragraph simply stays still holds its
+/// old offset, which a removed run before it would leave past the text that followed it (#8910).
+fn set_sel_offsets(s: &mut Session, offsets: [usize; 2]) {
+    for (end, offset) in [&mut s.sel.anchor, &mut s.sel.focus].into_iter().zip(offsets) {
+        end.off = offset;
+    }
 }
 
 /// Accept or Reject All Changes Shown: only the kinds Show Markup shows (Insertions and
@@ -476,6 +486,7 @@ fn resolve_shown(s: &mut Session, accept: bool) -> CmdResult {
     if !text && !fmt {
         return sel_result(s);
     }
+    let mut offsets = [&s.sel.anchor, &s.sel.focus].map(|end| if text { resolved_offset(s, end, accept) } else { end.off });
     let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect();
     for st in stories {
         for path in s.doc.para_paths(st).into_iter().rev() {
@@ -516,7 +527,9 @@ fn resolve_shown(s: &mut Session, accept: bool) -> CmdResult {
                 // The mark's own formatting change is kept unless the mark goes.
                 let kept = para.mark.fmt_change.take();
                 let len = para.len();
-                resolve_para(s, st, &path, (len, len), (true, false, false), accept)?;
+                if let Some(prefix_len) = resolve_para(s, st, &path, (len, len), (true, false, false), accept)? {
+                    remap_sel_after_para(s, st, &path, ParaGone::Middle(prefix_len), &mut offsets);
+                }
                 if let Some(ch) = kept
                     && let Ok(p) = s.doc.para_mut(st, &path)
                     && p.mark.ins.is_none()
@@ -536,6 +549,7 @@ fn resolve_shown(s: &mut Session, accept: bool) -> CmdResult {
             }
         }
     }
+    set_sel_offsets(s, offsets);
     s.clamp_selection();
     sel_result(s)
 }

@@ -16,6 +16,7 @@ mod czech_test_dict;
 mod table_revisions;
 mod caret_hidden_changes;
 mod display_for_review;
+mod resolve_all_caret;
 mod click_and_type;
 mod narrow_cell_min_width;
 mod rtf_wide_picture;

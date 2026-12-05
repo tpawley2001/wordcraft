@@ -2534,3 +2534,18 @@ fn resolve_all_remaps_surviving_field_code_mark_revision() {
     };
     assert_glossary_ref_survives(make, read, "field code mark");
 }
+
+/// #8910: Accept All removing a tracked deletion before the caret keeps the caret before the text
+/// that followed it, though its paragraph stays (no join moves it).
+#[test]
+fn accept_all_keeps_the_caret_before_surviving_text() {
+    let mut s = Session::new(Document::new());
+    s.run("document.setText", &json!({"text": "\u{20ac}a"})).unwrap();
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 3}})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+    s.run("select.range", &json!({"anchor": {"block": 0, "off": 3}, "focus": {"block": 0, "off": 3}})).unwrap();
+    s.run("review.acceptAll", &json!({})).unwrap();
+    assert_eq!(body_para(&s).text, "a");
+    assert_eq!((s.sel.anchor.off, s.sel.focus.off), (0, 0), "the caret stays before the a");
+}
