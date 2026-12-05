@@ -227,8 +227,13 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
         let align = rp.as_ref().map(|r| r.align.visual(r.bidi)).unwrap_or_default();
         let rtl = rp.as_ref().is_some_and(|r| r.bidi);
         let lists = wordcraft_engine::cmd::para::list_buttons(&app.session.doc, rp.as_ref().and_then(|r| r.numbering));
+        // Word centres the two rows across the group.
         stack(ui, |ui| {
-            crate::widgets::row(ui, |ui| {
+            super::common::centred_rows(ui, 2, 3.0, |ui, at| {
+                if at == 1 {
+                    paragraph_second_row(ui, app, align, rtl);
+                    return;
+                }
                 split(ui, app, "bullets", "Bullets", crate::widgets::ButtonAction::new("para.bullets", json!({}), lists.bullets), None, |ui, app| {
                     ui.label(egui::RichText::new(tl!("Bullet Library")).small().weak());
                     ui.horizontal(|ui| {
@@ -324,56 +329,6 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                 small(ui, app, "sort", None, "Sort", crate::widgets::ButtonAction::new("para.sort", json!({}), false));
                 let marks = app.session.view.marks;
                 small(ui, app, "pilcrow", None, "Show/Hide ¶", crate::widgets::ButtonAction::new("view.marks", json!({}), marks));
-            });
-            ui.add_space(3.0);
-            crate::widgets::row(ui, |ui| {
-                use wordcraft_doc::Align as A;
-                small(ui, app, "alignLeft", None, "Align Left", crate::widgets::ButtonAction::new("para.alignLeft", json!({}), align == A::Left));
-                small(ui, app, "alignCenter", None, "Center", crate::widgets::ButtonAction::new("para.alignCenter", json!({}), align == A::Center));
-                small(ui, app, "alignRight", None, "Align Right", crate::widgets::ButtonAction::new("para.alignRight", json!({}), align == A::Right));
-                small(ui, app, "justify", None, "Justify", crate::widgets::ButtonAction::new("para.justify", json!({}), align == A::Justify));
-                ui.add_space(4.0);
-                small(ui, app, "textLtr", None, "Left-to-Right Text Direction", crate::widgets::ButtonAction::new("para.ltr", json!({}), !rtl));
-                small(ui, app, "textRtl", None, "Right-to-Left Text Direction", crate::widgets::ButtonAction::new("para.rtl", json!({}), rtl));
-                ui.add_space(4.0);
-                menu_button(
-                    ui,
-                    app,
-                    crate::widgets::MenuButtonOptions::new("lineSpacing", None, "Line and Paragraph Spacing", false, "para.lineSpacing"),
-                    |ui, app| {
-                        for v in [1.0, 1.15, 1.5, 2.0, 2.5, 3.0] {
-                            mi(ui, app, &format!("{v}"), "para.lineSpacing", json!({"value": v}));
-                        }
-                        ui.separator();
-                        mi(ui, app, "Add Space Before Paragraph", "para.addSpaceBefore", json!({}));
-                        mi(ui, app, "Remove Space After Paragraph", "para.removeSpaceAfter", json!({}));
-                        mi(ui, app, "Line Spacing Options…", "para.dialog", json!({}));
-                    },
-                );
-                menu_button(ui, app, crate::widgets::MenuButtonOptions::new("asianLayout", None, "Asian Layout", false, ""), asian_layout_items);
-                let sw = wordcraft_doc::Rgb::parse(&app.canvas.last_shading).map(crate::theme::c32);
-                split(
-                    ui,
-                    app,
-                    "shadingNoBar",
-                    "Shading",
-                    crate::widgets::ButtonAction::new("para.shading", json!({"color": app.canvas.last_shading.clone()}), false),
-                    sw,
-                    |ui, app| {
-                        mi(ui, app, "No Color", "para.shading", json!({"color": null}));
-                        let theme = app.session.doc.settings.theme_colors.clone();
-                        crate::colors::menu(ui, app, &theme, Target::cmd("para.shading").remember(Remember::Shading));
-                    },
-                );
-                let (border_tip, border_params) = border_button(&app.canvas.last_border);
-                split(ui, app, "borders", border_tip, crate::widgets::ButtonAction::new("para.borders", border_params, false), None, |ui, app| {
-                    for (l, k) in BORDER_KINDS {
-                        mi(ui, app, l, "para.borders", json!({"kind": k}));
-                    }
-                    ui.separator();
-                    mi(ui, app, "Horizontal Line", "insert.horizontalLine", json!({}));
-                    mi(ui, app, "Borders and Shading…", "para.borders", json!({}));
-                });
             });
         });
     });
@@ -495,5 +450,56 @@ fn typography_menus(ui: &mut Ui, app: &mut WordApp) {
         ui.separator();
         let (label, props, checked) = contextual_alternates_item(&state);
         mi_check(ui, app, &label, checked, "format.set", json!({ "props": props }));
+    });
+}
+
+/// Home › Paragraph's second row: alignment, text direction, spacing, Asian Layout, Shading and Borders.
+fn paragraph_second_row(ui: &mut Ui, app: &mut WordApp, align: wordcraft_doc::Align, rtl: bool) {
+    use wordcraft_doc::Align as A;
+    small(ui, app, "alignLeft", None, "Align Left", crate::widgets::ButtonAction::new("para.alignLeft", json!({}), align == A::Left));
+    small(ui, app, "alignCenter", None, "Center", crate::widgets::ButtonAction::new("para.alignCenter", json!({}), align == A::Center));
+    small(ui, app, "alignRight", None, "Align Right", crate::widgets::ButtonAction::new("para.alignRight", json!({}), align == A::Right));
+    small(ui, app, "justify", None, "Justify", crate::widgets::ButtonAction::new("para.justify", json!({}), align == A::Justify));
+    ui.add_space(4.0);
+    small(ui, app, "textLtr", None, "Left-to-Right Text Direction", crate::widgets::ButtonAction::new("para.ltr", json!({}), !rtl));
+    small(ui, app, "textRtl", None, "Right-to-Left Text Direction", crate::widgets::ButtonAction::new("para.rtl", json!({}), rtl));
+    ui.add_space(4.0);
+    menu_button(
+        ui,
+        app,
+        crate::widgets::MenuButtonOptions::new("lineSpacing", None, "Line and Paragraph Spacing", false, "para.lineSpacing"),
+        |ui, app| {
+            for v in [1.0, 1.15, 1.5, 2.0, 2.5, 3.0] {
+                mi(ui, app, &format!("{v}"), "para.lineSpacing", json!({"value": v}));
+            }
+            ui.separator();
+            mi(ui, app, "Add Space Before Paragraph", "para.addSpaceBefore", json!({}));
+            mi(ui, app, "Remove Space After Paragraph", "para.removeSpaceAfter", json!({}));
+            mi(ui, app, "Line Spacing Options…", "para.dialog", json!({}));
+        },
+    );
+    menu_button(ui, app, crate::widgets::MenuButtonOptions::new("asianLayout", None, "Asian Layout", false, ""), asian_layout_items);
+    let sw = wordcraft_doc::Rgb::parse(&app.canvas.last_shading).map(crate::theme::c32);
+    split(
+        ui,
+        app,
+        "shadingNoBar",
+        "Shading",
+        crate::widgets::ButtonAction::new("para.shading", json!({"color": app.canvas.last_shading.clone()}), false),
+        sw,
+        |ui, app| {
+            mi(ui, app, "No Color", "para.shading", json!({"color": null}));
+            let theme = app.session.doc.settings.theme_colors.clone();
+            crate::colors::menu(ui, app, &theme, Target::cmd("para.shading").remember(Remember::Shading));
+        },
+    );
+    let (border_tip, border_params) = border_button(&app.canvas.last_border);
+    split(ui, app, "borders", border_tip, crate::widgets::ButtonAction::new("para.borders", border_params, false), None, |ui, app| {
+        for (l, k) in BORDER_KINDS {
+            mi(ui, app, l, "para.borders", json!({"kind": k}));
+        }
+        ui.separator();
+        mi(ui, app, "Horizontal Line", "insert.horizontalLine", json!({}));
+        mi(ui, app, "Borders and Shading…", "para.borders", json!({}));
     });
 }

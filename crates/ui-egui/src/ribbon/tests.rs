@@ -1928,3 +1928,52 @@ fn enter_or_escape_in_the_font_boxes_returns_focus_to_the_page() {
     h.run_steps(2);
     assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Typed"), "typing reaches the document");
 }
+
+/// Home › Paragraph: the two rows of unequal width share the group's horizontal centre, and
+/// centring neither resizes, separates nor overlaps the controls of a row (from upstream).
+#[test]
+fn paragraph_rows_share_a_centre_without_changing_their_controls_upstream() {
+    use egui_kittest::kittest::{By, Queryable};
+    const ROWS: [&[&str]; 2] = [
+        &["Decrease Indent", "Increase Indent", "Sort", "Show/Hide ¶"],
+        &["Align Left", "Center", "Align Right", "Justify", "Left-to-Right Text Direction", "Right-to-Left Text Direction"],
+    ];
+    let a = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    let rect = |h: &egui_kittest::Harness<'_, WordApp>, name: &str| {
+        h.query_all(By::new().label(name)).next().unwrap_or_else(|| panic!("{name} is on the Home tab")).rect()
+    };
+    let bounds = ROWS.map(|names| names.iter().map(|name| rect(&h, name)).collect::<Vec<_>>());
+    // A row's full extent: its first control and every button after it, side by side (gaps of a
+    // few points between clusters), split buttons' arrows included.
+    let buttons: Vec<Rect> = h.query_all(By::new().role(egui::accesskit::Role::Button)).map(|n| n.rect()).collect();
+    let extent = |start: Rect| {
+        let mut on_row: Vec<Rect> =
+            buttons.iter().copied().filter(|r| (r.center().y - start.center().y).abs() <= 0.5 && r.left() >= start.left()).collect();
+        on_row.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        on_row.iter().fold(start, |all, r| if r.left() - all.right() <= 6.0 { all.union(*r) } else { all })
+    };
+    let first = extent(rect(&h, "Bullets"));
+    let second = extent(rect(&h, "Align Left"));
+    assert!(first.right() >= bounds[0][3].right() && second.right() >= bounds[1][5].right(), "the rows reach their last controls");
+    assert!(first.center().y < second.center().y, "two rows: {first:?} above {second:?}");
+    assert!((first.width() - second.width()).abs() > 2.0, "the rows differ in width: {first:?}, {second:?}");
+    assert!((first.center().x - second.center().x).abs() <= 1.0, "the Paragraph rows share a centre: {first:?}, {second:?}");
+    for rects in &bounds {
+        for r in rects {
+            assert!(r.width() >= 16.0 && r.height() >= 16.0, "a control shrank: {r:?}");
+        }
+        for pair in rects.windows(2) {
+            assert!((pair[0].center().y - pair[1].center().y).abs() <= 0.5, "controls left their row: {pair:?}");
+            assert!(pair[0].right() <= pair[1].left() + 0.5, "controls stay in order without overlapping: {pair:?}");
+        }
+    }
+}

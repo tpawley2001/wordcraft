@@ -120,6 +120,33 @@ pub(super) fn size_field(ui: &mut Ui, app: &mut WordApp, label: &str, pt: f32, i
     Some(v * k)
 }
 
+/// Rows of small controls, `row(ui, 0)` above `row(ui, 1)` and so on, `gap` apart, each centred across the
+/// widest row's width (Home › Paragraph). The controls keep their natural sizes and gaps: a narrower row
+/// only shares its spare width at both ends. The widths are the ones the rows took last pass; when they
+/// change, the pass is redone so the rows never show off centre.
+pub(super) fn centred_rows(ui: &mut Ui, rows: usize, gap: f32, mut row: impl FnMut(&mut Ui, usize)) {
+    let id = ui.scope_id().with("centred_rows");
+    let before: Vec<f32> = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+    let widest = before.iter().copied().fold(0.0, f32::max);
+    let mut widths = Vec::with_capacity(rows);
+    for at in 0..rows {
+        if at > 0 {
+            ui.add_space(gap);
+        }
+        let own = before.get(at).copied().unwrap_or(widest);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(1.0, 0.0);
+            ui.add_space(((widest - own) / 2.0).max(0.0));
+            widths.push(ui.scope(|ui| row(ui, at)).response.rect.width());
+        });
+    }
+    let moved = widths.len() != before.len() || widths.iter().zip(&before).any(|(a, b)| (a - b).abs() > 0.5);
+    if moved {
+        ui.ctx().data_mut(|d| d.insert_temp(id, widths));
+        ui.ctx().request_discard("ribbon rows re-centred");
+    }
+}
+
 pub(super) fn stack(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     crate::rtl::vertical(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(1.0, 0.0);

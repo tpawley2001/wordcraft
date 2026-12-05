@@ -386,6 +386,24 @@ mod tests {
         assert!(c.session.keymap.is_empty());
     }
 
+    /// Cut, Copy and Paste are listed once under Home (and in All Commands) with their shortcuts;
+    /// Undo, a Quick Access Toolbar command, is not filed under Home.
+    #[test]
+    fn linked_clipboard_commands_are_listed_once_under_home_upstream() {
+        let a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+        let categories = super::categories(&a);
+        for (id, under_home, shortcut) in
+            [("edit.cut", true, "Mod+X"), ("edit.copy", true, "Mod+C"), ("edit.paste", true, "Mod+V"), ("edit.undo", false, "Mod+Z")]
+        {
+            let filed: Vec<&str> =
+                categories.iter().filter(|c| super::commands(&a, c).iter().any(|(cmd, _)| *cmd == id)).map(String::as_str).collect();
+            assert_eq!(filed.len(), 1, "{id} is filed under one tab: {filed:?}");
+            assert_eq!(filed.first() == Some(&"Home"), under_home, "{id} is filed under {filed:?}");
+            assert_eq!(super::commands(&a, super::ALL).iter().filter(|(cmd, _)| *cmd == id).count(), 1, "{id} is listed once in All Commands");
+            assert!(a.session.keymap.keys_for(&a.session.registry, id).iter().any(|k| k == shortcut), "{id} retains its shortcut");
+        }
+    }
+
     /// #3910: the Styles category assigns through the same button as commands.
     #[test]
     fn styles_category_assigns_heading_key() {
