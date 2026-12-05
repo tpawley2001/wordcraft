@@ -606,14 +606,14 @@ fn theme_ea_faces<'a>(doc: &'a Document, major: bool, name: Option<&str>) -> (Op
         }
     }
     // An empty `a:ea` face: the per-script face for the settings' East Asian theme language.
-    if ea.is_none() {
-        if let Some(script) = theme_font_lang_east_asia(doc).and_then(theme_ea_script) {
-            ea = text.lines().find_map(|line| {
-                let mut parts = line.splitn(4, '\t');
-                let (k, kind, which, face) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-                (k == key && kind == "script" && which == script && !face.trim().is_empty()).then_some(face)
-            });
-        }
+    if ea.is_none()
+        && let Some(script) = theme_font_lang_east_asia(doc).and_then(theme_ea_script)
+    {
+        ea = text.lines().find_map(|line| {
+            let mut parts = line.splitn(4, '\t');
+            let (k, kind, which, face) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            (k == key && kind == "script" && which == script && !face.trim().is_empty()).then_some(face)
+        });
     }
     (ea, named)
 }
