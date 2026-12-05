@@ -190,6 +190,49 @@ fn footnotes_referenced_in_a_body_text_frame_are_placed() {
     assert!(c.top > 600.0, "at the page bottom: {c:?}");
 }
 
+/// A body text frame in Read Mode stays in the reflowed text (its page offsets are for the paper);
+/// a framed paragraph with a page break before goes on the next page, in a frame of its own.
+#[test]
+fn body_text_frames_keep_page_breaks_and_stay_in_the_text_when_reflowed() {
+    let frame = wordcraft_doc::props::TextFrame {
+        w: Some(150.0),
+        x: 300.0,
+        y: 400.0,
+        h_anchor: "page".into(),
+        v_anchor: "page".into(),
+        wrap: "around".into(),
+        ..Default::default()
+    };
+    let framed = |text: &str, break_before: bool| {
+        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        p.props.frame = Some(frame.clone());
+        p.props.page_break_before = break_before.then_some(true);
+        wordcraft_doc::para_block(p)
+    };
+    let body = || wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Body", Default::default()));
+
+    let mut d = Document::new();
+    d.body = vec![framed("Attorney 1", false), body()];
+    let opts = LayoutOptions { view: ViewMode::Read, web_width: 230.0, read_height: 390.0, ..Default::default() };
+    let read = layout(&d, &mut LayoutCache::new(), &opts);
+    let c = read.caret(&Pos::body(0, 0)).unwrap();
+    assert!(c.x < 230.0 && c.top < 390.0, "on the narrow page, in the text: ({}, {})", c.x, c.top);
+
+    // After body text, and on a page that holds only a frame (its lines leave the flow at the top).
+    for first in [vec![body()], vec![]] {
+        let n = first.len();
+        d.body = first.into_iter().chain([framed("Attorney 1", false), framed("Attorney 2", true), body()]).collect();
+        let l = lay(&d);
+        let (one, two) = (l.caret(&Pos::body(n, 0)).unwrap(), l.caret(&Pos::body(n + 1, 0)).unwrap());
+        assert_eq!((one.page, two.page), (0, 1), "the page break before starts a new page (after {n} body paragraphs)");
+        assert!((two.top - 400.0).abs() < 1.0, "at the top of its own frame there: {}", two.top);
+    }
+
+    // The PR's assertions that a hard page break or column break inside a framed paragraph keeps
+    // it in the flow are left out: they contradict `layout::tests::frame_page_break`
+    // (tests/frame_page_break.rs), measured in Word, which this branch keeps.
+}
+
 /// A body text frame placed against the text area (`vAnchor="margin"`), like the city and year
 /// at the foot of a title page.
 fn body_frame(y_align: &str) -> wordcraft_doc::props::TextFrame {
