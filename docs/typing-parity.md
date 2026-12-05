@@ -213,6 +213,7 @@ formatting of the text before the cursor. Not yet compared side by side in Word.
 | Keys | Word's result | Test |
 |---|---|---|
 | Left / Right, Shift+Left / Right, Ctrl+Left / Right with Display for Review set to No Markup or Simple Markup (deletions hidden) or Original (insertions hidden) | the caret moves over the text shown: hidden tracked text is crossed in the same keypress as the next shown character, and Ctrl+arrows skip a hidden word. All Markup still steps through deleted text (#8268) | `tests::caret_hidden_changes` |
+| Left / Right, Shift+Left / Right across a wholly deleted paragraph with deletions hidden (No Markup) | the paragraph is skipped: its text and paragraph mark are both deleted, so it is not shown and has no caret stop; Shift extends across the same gap. A shown empty paragraph and deletions shown inline keep their stops. Ctrl+Left / Right are unchanged (#8743) | `arrow_keys_skip_wholly_deleted_paragraphs_in_no_markup`, `arrow_keys_stop_in_a_visible_empty_paragraph_in_no_markup` |
 | Enter (tracking on) | the new paragraph mark is a tracked insertion; Reject All joins the paragraphs again, Accept All keeps them | `tracked_enter_and_backspace_track_the_paragraph_mark`, `tests::reject_all_removes_a_tracked_paragraph_break` |
 | Replace Document Text (`document.setText`, agents; tracking on) | the old text is a tracked deletion and the new text a tracked insertion, as Replace All makes (#88); Reject All restores the old text; one Undo step. Accept All keeps the new text when the old text was one paragraph; over several paragraphs it also joins the inserted ones (#4530). A body with a table is refused, unchanged: a tracked deletion can't remove a table. Off, the whole body is replaced untracked | `tests::set_text_is_tracked`, `tests::tracked_set_text_refuses_a_body_with_a_table` |
 | Paste of several paragraphs (tracking on) | every paragraph mark the paste adds is a tracked insertion; Reject All restores the one paragraph, Accept All keeps the pasted ones | `reject_all_takes_out_the_paragraph_breaks_a_tracked_paste_inserted` |
@@ -235,6 +236,11 @@ formatting of the text before the cursor. Not yet compared side by side in Word.
 
 Word's documented keyboard behaviour (Microsoft's shortcut list, feature names only); the
 Windows/Linux keys are given first, macOS second.
+
+Within a paragraph, WordCraft's Left and Right keys skip deleted text the editor leaves out
+of the line (#8746). This includes body deletions shown in balloons and revisions suppressed
+by the Hidden deletion or moved-from mark. Deletions still shown inline keep their caret stops,
+including in headers and notes when the body uses balloons. Shift extends across the same stops.
 
 | Keys | Word's result | Test |
 |---|---|---|
@@ -990,3 +996,4 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-12-01 | trivial | Insert › Link: a selection of more than one line, or holding a picture or field, shows `<<Selection in Document>>` read-only in Text to display (#8286) |
 | 2026-12-01 | trivial | Left/Right and Ctrl+Left/Right step over tracked text that No Markup, Simple Markup or Original hides, as in Word (#8268) |
 | 2026-12-04 | trivial | Page Up on the first page goes to the story's start and Page Down on the last page to its end (#8200); Left/Right in bidirectional text skip hidden tracked deletions, and enter a shown equation across one; Bold, Italic, Underline and the other toggles on a partly formatted selection follow its first character (#6516); a column selection is not one line of text for Insert › Link (#8581), as in Word (from storytold/wordcraft e874c67147, b6488c5773, a937df1bb7, 04cd0ca6fd, 7612fe17db, 824a5e2c1d, da072c3e74) |
+| 2026-12-04 | trivial | Left/Right follow what the editor shows of tracked deletions, also with deletions in balloons and the Hidden deletion or moved-from mark (#8746, already so here; tests ported); in No Markup they skip a wholly deleted paragraph (#8743), as in Word (from storytold/wordcraft 5ca9917471, 37c8061088) |
