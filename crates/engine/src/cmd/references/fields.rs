@@ -144,11 +144,46 @@ pub const CHAPTER_SEPARATORS: [&str; 5] = ["-", ".", ":", "\u{2014}", "\u{2013}"
 /// number (`STYLEREF n \s` and a separator) and a `SEQ label \* format \s n` number
 /// (ECMA-376 §17.16.5.56, §17.16.5.59).
 pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
+    let text = p::str(v, "text").unwrap_or("");
+    let (para, above) = caption_paragraph(s, v, text)?;
+    // A selected floating picture or shape of the main text: in a text box under it (#3129).
+    let floating = crate::cmd::objects::object_selection(s)
+        .and_then(|(pos, o)| o.frame().map(|(_, _, f)| (pos, f.clone())))
+        .filter(|(pos, f)| f.wrap != Wrap::Inline && pos.story == StoryRef::Body);
+    if let Some((pos, float)) = floating
+        && let Some(pic) = s.layout().object(&pos, s.page_hint)
+    {
+        return floating_caption(s, &pic, &float, para, above);
+    }
+    let (story, at) = caption_site(s, above);
+    s.doc.insert_block(story, &at, Block::Para(para))?;
+    update_seq(s)?;
+    let off = s.doc.para(story, &at).map_or(0, |p| p.len());
+    s.sel = Selection::caret(Pos { story, path: at, off });
+    sel_result(s)
+}
+
+/// The number (label, chapter and sequence number) a caption made with `references.caption`'s
+/// parameters `v` would get at its insertion site, without changing the document or selection:
+/// Insert Caption's preview.
+pub fn caption_preview(s: &Session, v: &Value) -> Result<String, CmdError> {
+    let (para, above) = caption_paragraph(s, v, "")?;
+    // A floating object's caption box is anchored in the object's paragraph, so it counts
+    // there, like a caption paragraph next to it.
+    let (story, at) = caption_site(s, above);
+    let mut doc = s.doc.clone();
+    doc.insert_block(story, &at, Block::Para(para))?;
+    update_seq_in(&mut doc, s.body_hides_deleted(), None)?;
+    Ok(doc.para(story, &at).map_or_else(String::new, Paragraph::plain_text))
+}
+
+/// The caption paragraph for `references.caption`'s parameters `v` and caption text `text`, and
+/// whether it goes above its item.
+fn caption_paragraph(s: &Session, v: &Value, text: &str) -> Result<(Paragraph, bool), CmdError> {
     let label: String = p::str(v, "label").unwrap_or("Figure").chars().filter(|c| !matches!(c, '"' | '\\') && !c.is_control()).take(40).collect();
     let label = if label.trim().is_empty() { "Figure".to_string() } else { label.trim().to_string() };
     // SEQ identifiers are one word: Word joins a multi-word label with underscores.
     let ident = label.split_whitespace().collect::<Vec<_>>().join("_");
-    let text = p::str(v, "text").unwrap_or("").to_string();
     // Without a position, the label's own (Insert Caption › Position, AutoCaption), else below.
     let above = match p::str(v, "position") {
         Some(pos) => pos == "above",
@@ -180,19 +215,15 @@ pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
     if !text.is_empty() {
         para.insert_text(para.len(), &format!(": {text}"), &CharProps::default())?;
     }
-    // A selected floating picture or shape of the main text: in a text box under it (#3129).
-    let floating = crate::cmd::objects::object_selection(s)
-        .and_then(|(pos, o)| o.frame().map(|(_, _, f)| (pos, f.clone())))
-        .filter(|(pos, f)| f.wrap != Wrap::Inline && pos.story == StoryRef::Body);
-    if let Some((pos, float)) = floating
-        && let Some(pic) = s.layout().object(&pos, s.page_hint)
-    {
-        return floating_caption(s, &pic, &float, para, above);
-    }
+    Ok((para, above))
+}
+
+/// Where a caption paragraph goes: its story and block path.
+fn caption_site(s: &Session, above: bool) -> (StoryRef, Path) {
     // A selected picture, shape or chart: next to the paragraph holding it, in the same cell or
     // text box (#1230). Otherwise next to the caret's top-level block: a paragraph, or the whole
     // table it is in.
-    let f = s.sel.focus.clone();
+    let f = &s.sel.focus;
     let at = match crate::cmd::objects::object_selection(s) {
         Some((pos, _)) => {
             let k = pos.path.last();
@@ -203,11 +234,7 @@ pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
             Path::top(if above { top } else { top.saturating_add(1) })
         }
     };
-    s.doc.insert_block(f.story, &at, Block::Para(para))?;
-    update_seq(s)?;
-    let off = s.doc.para(f.story, &at).map_or(0, |p| p.len());
-    s.sel = Selection::caret(Pos { story: f.story, path: at, off });
-    sel_result(s)
+    (f.story, at)
 }
 
 /// The caption of the floating picture or shape `pic`, as Word makes it: in a text box with no
@@ -278,14 +305,20 @@ pub fn update_seq(s: &mut Session) -> Result<(), CmdError> {
 /// [`update_seq`], storing only the results of the fields in `only` when it is given (a text box
 /// anchored in the body): they are numbered with the whole body, the body's own fields keep theirs.
 fn update_seq_of(s: &mut Session, only: Option<StoryRef>) -> Result<(), CmdError> {
+    let hides_deleted = s.body_hides_deleted();
+    update_seq_in(&mut s.doc, hides_deleted, only)
+}
+
+/// [`update_seq_of`] on a document: `hides_deleted` when the view hides the body's deletions.
+fn update_seq_in(doc: &mut wordcraft_doc::Document, hides_deleted: wordcraft_layout::HideDeleted, only: Option<StoryRef>) -> Result<(), CmdError> {
     let keep = |r: &FieldResult| only.is_none_or(|story| r.0 == story);
     // Numbers first: a STYLEREF to a heading that holds a SEQ field shows its new number.
-    let mut numbers = seq_results(&s.doc);
+    let mut numbers = seq_results(doc);
     numbers.retain(keep);
-    apply_results(&mut s.doc, numbers)?;
-    let mut refs = styleref_results(&s.doc, s.body_hides_deleted());
+    apply_results(doc, numbers)?;
+    let mut refs = styleref_results(doc, hides_deleted);
     refs.retain(keep);
-    apply_results(&mut s.doc, refs)
+    apply_results(doc, refs)
 }
 
 /// A field's fresh result: its story and paragraph, its object index there and the text.

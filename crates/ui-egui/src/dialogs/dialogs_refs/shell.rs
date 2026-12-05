@@ -32,7 +32,7 @@ pub fn open(name: &str, app: &WordApp) -> Option<RefsDialog> {
 pub fn body(app: &mut WordApp, ui: &mut Ui, d: &mut RefsDialog) -> bool {
     let next = match d {
         RefsDialog::Caption(f) => caption_ui(app, ui, f),
-        RefsDialog::CaptionNumbering { form, was } => numbering_ui(ui, form, was),
+        RefsDialog::CaptionNumbering { form, was } => numbering_ui(app, ui, form, was),
         RefsDialog::NewLabel(f) => new_label_ui(app, ui, f),
         RefsDialog::AutoCaption(f) => auto_caption_ui(app, ui, f),
         RefsDialog::CrossRef(f) => cross_ref_ui(app, ui, f),

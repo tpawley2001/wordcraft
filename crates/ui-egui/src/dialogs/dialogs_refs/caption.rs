@@ -22,6 +22,20 @@ pub struct CaptionForm {
     pub separator: String,
     /// New Label's text.
     pub new_label: String,
+    /// The number the caption gets at the insertion point, kept until the document, the
+    /// selection or a numbering option changes ([`CaptionForm::prepare`]).
+    #[serde(skip)]
+    preview: Option<CaptionPreview>,
+}
+
+/// A computed caption number and what it was computed from.
+#[derive(Clone, Debug, PartialEq)]
+struct CaptionPreview {
+    document: u64,
+    revision: u64,
+    selection: wordcraft_engine::Selection,
+    number_options: Value,
+    prefix: String,
 }
 
 impl CaptionForm {
@@ -57,11 +71,15 @@ impl CaptionForm {
             chapter_level: 1,
             separator: "-".into(),
             new_label: String::new(),
+            preview: None,
         }
     }
 
     /// The number as it will show (`Figure 1-A`).
     pub fn preview(&self) -> String {
+        if let Some(preview) = &self.preview {
+            return preview.prefix.clone();
+        }
         let n = match self.format.as_str() {
             "alphabetic" => "a",
             "ALPHABETIC" => "A",
@@ -74,11 +92,10 @@ impl CaptionForm {
         format!("{label}{chapter}{n}")
     }
 
-    /// `references.caption` parameters.
-    pub fn params(&self) -> Value {
+    /// The parameters that decide the caption's number and where it goes.
+    fn number_options(&self) -> Value {
         let mut v = json!({
             "label": self.label,
-            "text": self.text.trim(),
             "position": self.position,
             "excludeLabel": self.exclude_label,
             "format": self.format,
@@ -88,6 +105,34 @@ impl CaptionForm {
             v["separator"] = json!(self.separator);
         }
         v
+    }
+
+    /// `references.caption` parameters.
+    pub fn params(&self) -> Value {
+        let mut v = self.number_options();
+        v["text"] = json!(self.text.trim());
+        v
+    }
+
+    /// Number the caption as it would be inserted at the selection (`Figure 3` after two figure
+    /// captions), as Word's preview does; [`Self::preview`] shows it. Recomputed only when the
+    /// document, the selection or a numbering option has changed.
+    pub fn prepare(&mut self, app: &WordApp) {
+        let session = &app.session;
+        let options = self.number_options();
+        let (document, revision) = (session.document_id(), session.rev());
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|c| c.document == document && c.revision == revision && c.selection == session.sel && c.number_options == options)
+        {
+            return;
+        }
+        let Ok(prefix) = wordcraft_engine::cmd::references::caption_preview(session, &options) else {
+            self.preview = None;
+            return;
+        };
+        self.preview = Some(CaptionPreview { document, revision, selection: session.sel.clone(), number_options: options, prefix });
     }
 
     /// Insert the caption and remember its label for next time.
@@ -101,6 +146,8 @@ impl CaptionForm {
 /// Draws the Caption dialog's preview, text, label, position and numbering controls, with New
 /// Label, Delete Label and Numbering jumps, and inserts the caption on OK.
 pub(super) fn caption_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CaptionForm) -> Next {
+    f.prepare(app);
+    let options = f.number_options();
     let caption_label = ui.label(tl!("Caption:"));
     ui.horizontal(|ui| {
         ui.label(f.preview());
@@ -160,6 +207,10 @@ pub(super) fn caption_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CaptionForm) ->
             then = Some(RefsDialog::AutoCaption(Box::new(AutoCaptionForm::read(app, f.clone()))));
         }
     });
+    // The number is drawn above the options: show a changed option's number on the next frame.
+    if f.number_options() != options {
+        ui.ctx().request_repaint();
+    }
     if let Some(g) = then {
         return go(g);
     }
@@ -172,7 +223,7 @@ pub(super) fn caption_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CaptionForm) ->
 
 /// Draws the caption numbering format, chapter-number toggle and chapter level and separator
 /// controls, returning to the caption dialog with the edited or original form.
-pub(super) fn numbering_ui(ui: &mut Ui, f: &mut CaptionForm, was: &CaptionForm) -> Next {
+pub(super) fn numbering_ui(app: &WordApp, ui: &mut Ui, f: &mut CaptionForm, was: &CaptionForm) -> Next {
     crate::rtl::Table::new("cap_num").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
         t.row(|r| {
             let format_label = r.cell(|ui| ui.label(tl!("Format:")));
@@ -208,6 +259,7 @@ pub(super) fn numbering_ui(ui: &mut Ui, f: &mut CaptionForm, was: &CaptionForm) 
         });
     });
     ui.add_space(4.0);
+    f.prepare(app);
     ui.label(crate::i18n::fmt(tl!("Example: {sample}"), &[("sample", &f.preview())]));
     let (ok, cancel) = buttons(ui, tl!("OK"));
     if ok {
