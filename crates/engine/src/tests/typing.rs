@@ -228,6 +228,33 @@ fn enter_on_an_empty_nested_item_moves_it_up_a_level_first() {
     assert_eq!(paras(&s), vec![para("A", Some(0)), para("B", Some(1)), para("text", None)]);
 }
 
+/// #8929: Enter on an empty nested item with indents of its own (a ruler drag, an imported
+/// file) moves it up a level and drops them, so it sits where the list puts the new level, as
+/// Tab and Shift+Tab do; without direct indents it behaves as before.
+#[test]
+fn enter_on_an_empty_nested_item_takes_the_new_levels_indents() {
+    for direct in [true, false] {
+        let mut s = typed("* a\n\tb\n");
+        let at = s.sel.focus.clone();
+        let num = s.doc.para_at(&at).and_then(|p| p.props.numbering).unwrap();
+        assert_eq!(num.level, 1, "setup: an empty level-1 item");
+        if direct {
+            let p = s.doc.para_mut(StoryRef::Body, &at.path).unwrap();
+            p.props.indent_left = Some(200.0);
+            p.props.indent_first = Some(-30.0);
+        }
+        typ(&mut s, "\n");
+        let p = s.doc.para_at(&at).unwrap();
+        assert_eq!(p.props.numbering.map(|n| n.level), Some(0), "moved up to level 0");
+        assert_eq!((p.props.indent_left, p.props.indent_first), (None, None), "no indents of its own");
+        assert_eq!((p.props.indent_left_chars, p.props.indent_first_chars), (None, None));
+        // With no indent of its own, layout places it at the list's level-0 indent.
+        let level0 = s.doc.numbering.level(num.num, 0).unwrap().indent;
+        assert!(level0 < s.doc.numbering.level(num.num, 1).unwrap().indent && level0 != 200.0, "setup: the levels' indents differ");
+        assert_eq!(s.doc.body.len(), 3, "Enter adds no paragraph");
+    }
+}
+
 /// #2143: in a Word file whose list comes from the paragraph styles (List Number, List Number 2
 /// with `w:numPr` in styles.xml, none on the paragraphs), Enter on an empty nested item moves it
 /// up a level and then ends the list, as with direct numbering.

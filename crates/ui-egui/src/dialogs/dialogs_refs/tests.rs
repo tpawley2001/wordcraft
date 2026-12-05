@@ -291,6 +291,31 @@ fn index_and_mark_entry_dialogs_write_switches() {
     assert_eq!(IndexForm::read(&a), f, "the dialog shows the index's settings");
 }
 
+/// #8958: Insert Index reads an existing index's tab leader from its entries, so OK without
+/// edits keeps it rather than turning it into dots; a new index starts with dots.
+#[test]
+fn index_dialog_keeps_the_entries_tab_leader() {
+    use wordcraft_doc::props::TabLeader;
+    let entry_leaders = |a: &WordApp| -> Vec<TabLeader> {
+        a.session.doc.body.iter().filter_map(|b| b.as_para()).filter_map(|p| p.props.tabs.as_ref().and_then(|t| t.last()).map(|t| t.leader)).collect()
+    };
+    for (name, leader) in [("hyphen", TabLeader::Hyphen), ("underscore", TabLeader::Underscore), ("none", TabLeader::None)] {
+        let mut a = app("Kilns are hot.");
+        a.run("select.text", json!({"text": "Kilns"})).unwrap();
+        a.session.run("references.markEntry", &json!({})).unwrap();
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.session.run("references.index", &json!({"tabLeader": name, "rightAlign": true})).unwrap();
+        assert_eq!(entry_leaders(&a), [leader], "setup: one entry with the {name} leader");
+        assert_eq!(a.run("references.index", json!({})).unwrap(), json!({"pending": "index"}));
+        let RefsDialog::Index(f) = form(&a) else { panic!("the Index dialog is open") };
+        assert_eq!(f.leader, name, "the dialog shows the index's leader");
+        a.run("references.index", f.params()).unwrap();
+        assert_eq!(entry_leaders(&a), [leader], "OK without edits keeps the {name} leader");
+    }
+    let a = app("Kilns are hot.");
+    assert_eq!(IndexForm::read(&a).leader, "dot", "a new index starts with dots");
+}
+
 #[test]
 fn index_dialog_keeps_range_field_settings_when_confirmed_without_edits() {
     use egui::accesskit::{Role, Toggled};

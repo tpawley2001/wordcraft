@@ -594,6 +594,8 @@ fn split_para_as(s: &mut Session, at: &Pos, enter: bool) -> Result<Pos, CmdError
         let para = s.doc.para_mut(at.story, &at.path)?;
         if n.level > 0 {
             para.props.numbering = Some(wordcraft_doc::props::NumRef { num: n.num, level: n.level - 1 });
+            // The item takes the new level's indents, as Tab and Shift+Tab do.
+            para::drop_direct_indents(&mut para.props);
             para.touch();
         } else {
             leave_list(para);
