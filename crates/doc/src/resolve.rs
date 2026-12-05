@@ -317,6 +317,9 @@ pub struct ResolvedPara {
     /// A text frame the paragraph sits in (see `ParaProps::frame`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<crate::props::TextFrame>,
+    /// Which way the text runs (`w:textDirection`); Word turns it only in a text frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_direction: Option<crate::props::ParagraphTextDirection>,
     pub suppress_hyphens: bool,
     pub suppress_line_numbers: bool,
     /// Asian typography (see `ParaProps`): East Asian line-breaking rules.
@@ -444,6 +447,7 @@ impl ResolvedPara {
             drop_cap_font: p.drop_cap_font.as_deref().filter(|f| !f.trim().is_empty()).map(str::to_string),
             drop_cap_indent_first: p.drop_cap_indent_first.filter(|v| v.is_finite()).map(|v| v.clamp(-MAX_INDENT, MAX_INDENT)),
             drop_cap_sized: p.drop_cap_sized.unwrap_or(false),
+            text_direction: p.text_direction,
             // Explicit zero dimensions cancel a frame; omitted dimensions still fit its text.
             frame: p.frame.clone().filter(|f| p.drop_cap.unwrap_or(0) == 0 && (f.w != Some(0.0) || f.h != Some(0.0))).map(|mut f| {
                 f.w = f.w.filter(|v| *v != 0.0);

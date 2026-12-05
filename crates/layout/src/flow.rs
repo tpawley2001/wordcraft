@@ -173,7 +173,7 @@ fn frame_of(doc: &Document, q: &Paragraph) -> Option<wordcraft_doc::props::TextF
 /// page before it.
 fn page_frame_alone(doc: &Document, p: &Paragraph, block: usize) -> bool {
     let Some(fr) = frame_of(doc, p) else { return false };
-    if fr.h_anchor != "page" || fr.v_anchor != "page" || doc.styles.resolve_para(&p.props).page_break_before {
+    if fr.h_anchor != "page" || fr.v_anchor != "page" || doc.styles.resolve_para(&p.props).page_break_before || frame_turn(doc, p).is_turned() {
         return false;
     }
     let same = |b: usize| match doc.body.get(b).map(|b| &**b) {
@@ -184,6 +184,14 @@ fn page_frame_alone(doc: &Document, p: &Paragraph, block: usize) -> bool {
     let joins_after =
         p.section.is_none() && block.checked_add(1).and_then(same).is_some_and(|q| !doc.styles.resolve_para(&q.props).page_break_before);
     !joins_before && !joins_after
+}
+
+/// Which way the text of framed paragraph `q` runs (`w:pPr/w:textDirection`, ECMA-376
+/// §17.3.1.41): Word turns a paragraph's text only in a text frame (MS-OI29500 2.1.63), as a
+/// table cell's (`tbRl` top to bottom with lines stacking leftwards, `btLr` bottom to top with
+/// lines stacking rightwards).
+fn frame_turn(doc: &Document, q: &Paragraph) -> TextDirection {
+    doc.styles.resolve_para(&q.props).text_direction.map_or(TextDirection::Horizontal, |d| TextDirection::from_ooxml(d.ooxml()))
 }
 
 /// A body paragraph in a text frame (`w:framePr`, a form or letterhead laid out in frames, #2406)
@@ -245,18 +253,38 @@ fn place_framed_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: 
     let measure = |ctx: &mut Ctx, w: f32| -> Vec<Arc<ParaLayout>> {
         (first..=last).filter_map(same).map(|q| again(ctx, eq_start, |ctx| ctx.para_labelled(q, w, None, &[], 0.0, None))).collect()
     };
-    let fw = match fr.w {
-        Some(w) => w,
-        None => measure(ctx, col_w).iter().map(|pl| natural_width(pl)).fold(0.0, f32::max),
-    }
-    .clamp(1.0, 1584.0);
+    // Turned text (the frame's first paragraph says which way) runs along the frame's height, its
+    // lines stacking across its width; the frame keeps its place and size.
+    let turn = (first..=last).find_map(same).map_or(TextDirection::Horizontal, |q| frame_turn(doc, q));
+    let natural = |ctx: &mut Ctx| measure(ctx, col_w).iter().map(|pl| natural_width(pl)).fold(0.0, f32::max).clamp(1.0, 1584.0);
+    let (fw, h) = if turn.is_turned() {
+        // The line length: the frame's height.
+        let len = match fr.h {
+            Some(h) => h.clamp(1.0, 1584.0),
+            None => natural(ctx),
+        };
+        let (_, across) = frame_stack(doc.settings.sum_paragraph_spacing, measure(ctx, len).iter());
+        (len, fr.w.unwrap_or(across).clamp(1.0, 1584.0))
+    } else {
+        let fw = match fr.w {
+            Some(w) => w.clamp(1.0, 1584.0),
+            None => natural(ctx),
+        };
+        (fw, 0.0)
+    };
     // Where this paragraph starts in the frame, and the height of the frame's text.
     let (tops, y) = frame_stack(doc.settings.sum_paragraph_spacing, measure(ctx, fw).iter());
     let offset = tops.get(block - first).copied().unwrap_or(0.0);
-    let h = match fr.h {
-        Some(h) if fr.h_exact => h,
-        Some(h) => h.max(y),
-        None => y,
+    // The frame's size on the page (`fw` is the line length, `h` the text's extent across them).
+    let (fw, h, len) = if turn.is_turned() {
+        (h, fw, fw)
+    } else {
+        let h = match fr.h {
+            Some(h) if fr.h_exact => h,
+            Some(h) => h.max(y),
+            None => y,
+        };
+        (fw, h, fw)
     };
     let float = frame_float(&fr);
     let mut page = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
@@ -287,12 +315,14 @@ fn place_framed_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: 
         pb.excl.push(area);
     }
     let label = ctx.next_label(p);
-    let pl = ctx.para_labelled(p, fw, None, &[], 0.0, label);
-    let (x, y) = (r.x, r.y + offset);
+    let pl = ctx.para_labelled(p, len, None, &[], 0.0, label);
+    // Turned text is laid out unturned from (0, 0) and then turned onto the frame from its top
+    // right corner (`tbRl`) or its bottom left one (`btLr`), as a turned table cell's is.
+    let (x, y) = if turn.is_turned() { (0.0, offset) } else { (r.x, r.y + offset) };
     let path = [u32::try_from(block).unwrap_or(u32::MAX)];
     let mut items = Vec::new();
-    push_para(&mut items, (StoryRef::Body, &path), &pl, (0, pl.lines.len()), (x, y), fw, Edges::own(&pl, 0, pl.lines.len()));
-    let at = ObjFrame { page: Some(page), col: (x, fw), para_y: y, table_chr: None, pinned: None, late: None };
+    push_para(&mut items, (StoryRef::Body, &path), &pl, (0, pl.lines.len()), (x, y), len, Edges::own(&pl, 0, pl.lines.len()));
+    let at = ObjFrame { page: Some(page), col: (x, len), para_y: y, table_chr: None, pinned: None, late: None };
     let (behind, front) = place_objects(
         ctx,
         &ObjectPlacement {
@@ -309,6 +339,13 @@ fn place_framed_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: 
         },
     );
     items.extend(front);
+    let mut behind = behind;
+    if turn.is_turned() {
+        let (ox, oy) = if turn == TextDirection::Down { (r.right(), r.y) } else { (r.x, r.bottom()) };
+        for it in items.iter_mut().chain(behind.iter_mut()) {
+            it.turn(turn, ox, oy);
+        }
+    }
     // Footnotes referenced in the frame go to the bottom of this page, as in the flow.
     table_notes(ctx, pb, &items);
     let n_behind = behind.len();

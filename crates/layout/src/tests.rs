@@ -124,6 +124,7 @@ mod footnote_notice_room;
 mod footnotes_in_columns;
 mod form_field_shading;
 mod frame_page_break;
+mod frame_text_direction;
 mod french_caps;
 mod grid;
 mod grid_adjust_right_ind;
