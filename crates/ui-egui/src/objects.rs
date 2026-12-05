@@ -1209,8 +1209,9 @@ fn paint_end_drag(app: &WordApp, d: &ObjectDrag, painter: &Painter, t: &Tokens, 
     }
 }
 
-/// The pointer over an object or a handle (or dragging): its cursor.
-pub fn cursor(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2) -> Option<egui::CursorIcon> {
+/// The pointer over an object or a handle (or dragging): its cursor. Ctrl/⌘ (without Shift,
+/// which keeps the drag) over a linked object shows the hand, as a click there follows the link.
+pub fn cursor(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2, mods: egui::Modifiers) -> Option<egui::CursorIcon> {
     if let Some(c) = crate::crop::cursor(app, layout, pages, scale, at) {
         return Some(c);
     }
@@ -1230,8 +1231,23 @@ pub fn cursor(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at:
         crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at)
             .is_some_and(|(_, x, y)| o.member.is_some() && in_text(o, x, y, EDGE / scale.max(0.01)))
     };
-    grab_at(app, layout, pages, scale, at)
-        .map(|(o, g)| if g == Grab::Move && !fixed(app, &o) && in_member_text(&o) { egui::CursorIcon::Text } else { hover_cursor(app, &o, g) })
+    grab_at(app, layout, pages, scale, at).map(|(o, g)| {
+        if mods.command && !mods.shift && object_link(app, &o).is_some() {
+            egui::CursorIcon::PointingHand
+        } else if g == Grab::Move && !fixed(app, &o) && in_member_text(&o) {
+            egui::CursorIcon::Text
+        } else if g == Grab::Move
+            && !fixed(app, &o)
+            && !size_only(app, &o)
+            && mods.command
+            && selected(app).is_some_and(|(pos, _)| pos == o.pos())
+        {
+            // Ctrl/⌘ over the selected object: a drag from here copies it.
+            egui::CursorIcon::Copy
+        } else {
+            hover_cursor(app, &o, g)
+        }
+    })
 }
 
 /// The cursor over part `g` of object `o`: none of a drag for an object that won't move there (a

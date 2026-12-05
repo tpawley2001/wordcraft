@@ -1869,7 +1869,8 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     } else if resp.hovered() || app.canvas.obj_drag.is_some() {
         let latest = ui.input(|i| i.pointer.latest_pos());
-        let over_object = latest.and_then(|p| crate::objects::cursor(app, layout, &rects, geo.scale, p));
+        let mods = ui.input(|i| i.modifiers);
+        let over_object = latest.and_then(|p| crate::objects::cursor(app, layout, &rects, geo.scale, p, mods));
         // The selection bar: Word shows a right-pointing arrow there; egui has none, so the
         // plain arrow stands in (#856).
         let in_bar = app.session.sel.focus.story == StoryRef::Body
