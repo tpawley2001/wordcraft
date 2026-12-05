@@ -10027,3 +10027,29 @@ fn quit_commits_the_focused_fields_draft_before_asking() {
     host_close(&mut h);
     assert!(h.state().quit_requested && prompt(h.state()).is_none(), "the answered quit is not asked about again");
 }
+
+/// #9229: while a Navigation pane search is active its matches stay highlighted on the page
+/// whichever tab the pane shows; clearing the search box takes them away.
+#[test]
+fn nav_pane_search_highlights_stay_across_tab_switches() {
+    use egui_kittest::kittest::Queryable;
+    let doc = wordcraft_doc::Document::from_text("anchor one\n\nplain\n\nanchor two");
+    let mut h = harness(WordApp::new(Session::new(doc), Services::default()));
+    h.state_mut().session.view.nav_pane = true;
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    h.event(egui::Event::Text("anchor".into()));
+    h.run_steps(3);
+    let marks = h.state_mut().session.find_highlights().to_vec();
+    assert_eq!(marks.len(), 2, "the search marks both matches on the page");
+    for label in ["Headings", "Pages", "Results"] {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+        h.run_steps(3);
+        assert_eq!(h.state_mut().session.find_highlights(), marks.as_slice(), "{label}: the page keeps the matches highlighted");
+    }
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(3);
+    assert!(h.state_mut().session.find_highlights().is_empty(), "clearing the search box takes the highlights away");
+}

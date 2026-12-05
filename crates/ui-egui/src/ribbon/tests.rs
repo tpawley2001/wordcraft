@@ -1847,3 +1847,84 @@ fn a_size_typed_in_the_font_size_box_formats_the_selection() {
     let st = wordcraft_engine::cmd::format::state(&h.state().session);
     assert_eq!(st.get("size").and_then(Value::as_f64), Some(15.0));
 }
+
+/// #9233: Enter in the Font Size or Font box applies the value and hands the keyboard back to the
+/// page, as in Word: the wheel then scrolls the page rather than changing the size, and typing goes
+/// into the document. Escape in either box hands the keyboard back without applying.
+#[test]
+fn enter_or_escape_in_the_font_boxes_returns_focus_to_the_page() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    let text = (1..=60).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n\n");
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text(&text)), crate::Services::default());
+    app.run("view.commentsPane", json!({"value": false})).unwrap();
+    app.run("select.all", json!({})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1600.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    let size = |app: &WordApp| wordcraft_engine::cmd::format::state(&app.session).get("size").and_then(Value::as_f64);
+    let page_has_keyboard = |h: &egui_kittest::Harness<'_, WordApp>| {
+        let page = h.state().canvas.widget_id.map(|(id, _)| id);
+        h.state().canvas.focused && page.is_some() && h.ctx.memory(|m| m.focused()) == page
+    };
+    let type_into = |h: &mut egui_kittest::Harness<'_, WordApp>, label: &str, typed: &str, key: egui::Key| {
+        // The ribbon's box: the topmost one (the mini toolbar can show its own beside the selection).
+        let boxes = h.query_all_by_role_and_label(Role::TextInput, label);
+        boxes.min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).expect("the ribbon's box").focus();
+        h.run_steps(2);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(2);
+        h.event(egui::Event::Text(typed.into()));
+        h.run_steps(2);
+        h.key_press(key);
+        h.run_steps(4);
+    };
+
+    // Escape in the size box: nothing applied, the page has the keyboard.
+    let before = size(h.state());
+    type_into(&mut h, "Font Size", "31", egui::Key::Escape);
+    assert_eq!(size(h.state()), before, "Escape does not apply the typed size");
+    assert!(page_has_keyboard(&h), "Escape in the Font Size box returns focus to the page");
+
+    // Enter in the size box applies the size and gives the page the keyboard.
+    type_into(&mut h, "Font Size", "15", egui::Key::Enter);
+    assert_eq!(size(h.state()), Some(15.0));
+    assert!(page_has_keyboard(&h), "Enter in the Font Size box returns focus to the page");
+
+    // The wheel over the page scrolls it and leaves the size alone.
+    let viewport = h.state().canvas.viewport.expect("the page is drawn");
+    let scrolled = h.state().canvas.scroll_offset.y;
+    h.event(egui::Event::PointerMoved(viewport.center()));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -120.0),
+        modifiers: Default::default(),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.run_steps(12);
+    assert_eq!(size(h.state()), Some(15.0), "the wheel does not change the size");
+    assert!(h.state().canvas.scroll_offset.y > scrolled, "the wheel scrolls the page");
+
+    // The same for the Font box: Enter applies the typed family and hands the keyboard back.
+    type_into(&mut h, "Font", "Liberation Mono", egui::Key::Enter);
+    let font = wordcraft_engine::cmd::format::state(&h.state().session).get("font").and_then(Value::as_str).map(str::to_owned);
+    assert_eq!(font.as_deref(), Some("Liberation Mono"));
+    assert!(page_has_keyboard(&h), "Enter in the Font box returns focus to the page");
+    type_into(&mut h, "Font", "Liberation Serif", egui::Key::Escape);
+    let after = wordcraft_engine::cmd::format::state(&h.state().session).get("font").and_then(Value::as_str).map(str::to_owned);
+    assert_eq!(after, font, "Escape does not apply the typed family");
+    assert!(page_has_keyboard(&h), "Escape in the Font box returns focus to the page");
+
+    // Typing goes into the document.
+    h.event(egui::Event::Text("Typed".into()));
+    h.run_steps(2);
+    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Typed"), "typing reaches the document");
+}
