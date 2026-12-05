@@ -265,6 +265,8 @@ pub(crate) enum AreaKind {
     Tight,
     /// A floating table.
     Table,
+    /// A text frame (`w:framePr`): a wider gap beside it stays empty.
+    Frame,
 }
 
 /// Wrap areas a page starts with (#2048): by page index, the floating objects (block, object
@@ -393,6 +395,12 @@ pub(crate) fn wrap_area(r: Rect, float: &Float, outline: Option<&[(f32, f32)]>) 
     Some((Rect::new(r.x - side, r.y - top, r.w + side * 2.0, r.h + top + bottom), float.wrap == Wrap::TopAndBottom, None, float.wrap_text, kind))
 }
 
+/// The area a text frame at `r` keeps text clear of: a floating object's, but text beside the
+/// frame needs more room (an inch: Word leaves a narrower gap beside it empty, #2523).
+pub(crate) fn frame_wrap_area(r: Rect, float: &Float) -> Option<WrapArea> {
+    wrap_area(r, float, None).map(|(r, top_bottom, contour, side, _)| (r, top_bottom, contour, side, AreaKind::Frame))
+}
+
 /// Wrap areas relative to a paragraph whose column starts at `x0` and whose top is `y0`, with
 /// `space_before` the space before it that the flow laid out above it.
 pub(crate) fn rel_exclusions(excl: &[WrapArea], x0: f32, y0: f32, space_before: f32) -> Vec<para::Exclusion> {
@@ -408,6 +416,7 @@ pub(crate) fn rel_exclusions(excl: &[WrapArea], x0: f32, y0: f32, space_before: 
             side: *side,
             table: *kind == AreaKind::Table,
             tight: *kind == AreaKind::Tight,
+            frame: *kind == AreaKind::Frame,
         })
         // Top-and-Bottom areas ending within the paragraph's applied space before can still take
         // room, with that space laid out again below them (#7143). Any ending at or above it

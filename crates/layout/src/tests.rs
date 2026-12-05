@@ -25,6 +25,7 @@ mod barcode_field;
 mod bidi;
 mod bidi_latin_runs;
 mod blank_side_page;
+mod body_text_frames;
 mod bookmarks;
 mod border_band;
 mod border_compound_draw;

@@ -297,6 +297,9 @@ pub struct Exclusion {
     /// Tight and Through wrapping: before Word 2013 layout text goes in a narrower gap beside
     /// it (#6316).
     pub tight: bool,
+    /// A text frame (`w:framePr`): text goes in a gap beside it only when the gap is wider
+    /// (`FRAME_MIN_SPAN`, #2523).
+    pub frame: bool,
 }
 
 /// How far a line box may reach past the top of an object wrapped top and bottom and still fit

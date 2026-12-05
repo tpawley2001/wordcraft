@@ -135,6 +135,11 @@ pub(crate) struct PageBuilder<'a> {
     /// The wrap areas of the page-anchored body text frames on the current page. Text at the top
     /// of a column that one of them reaches into gains room by moving on.
     pub(crate) framed: Vec<Rect>,
+    /// The body paragraphs (top-level blocks) placed in text frames that aren't anchored to the
+    /// page both ways (#2406): their lines sit where their frame puts them, out of the flow, so
+    /// the text's floor ([`Self::body_floor`]) leaves them out; they still make a page hold body
+    /// content.
+    pub(crate) framed_blocks: std::collections::BTreeSet<u32>,
     /// No layout pass follows for floats found above their anchors: each is kept clear of the
     /// text laid out before it ([`settle_early`]).
     pub(crate) settle: bool,
@@ -372,13 +377,30 @@ impl PageBuilder<'_> {
             Some(first) => self.seps().area_h(first.cont) + stack_fit_h(notes),
         }
     }
-    /// The lowest bottom of the body text and tables on the current page.
+    /// Whether body text or a table is on the current page already (a text frame's lines are,
+    /// though they leave `y` at the top).
+    pub(crate) fn has_body_content(&self) -> bool {
+        self.pages.last().is_some_and(|pg| {
+            pg.items
+                .iter()
+                .skip(self.page_items_start)
+                .any(|it| matches!(it, Placed::Lines { story: StoryRef::Body, .. } | Placed::Cell { story: StoryRef::Body, .. }))
+        })
+    }
+    /// The lowest bottom of the body text and tables on the current page. A text frame's lines
+    /// aren't in the flow (a frame at the foot of the page doesn't push the footnotes down, #2406
+    /// review).
     pub(crate) fn body_floor(&self) -> f32 {
         let Some(pg) = self.pages.last() else { return self.top };
+        let framed = |path: &wordcraft_doc::Path| matches!(path.0.as_slice(), [b] if self.framed_blocks.contains(b));
         pg.items
             .iter()
             .skip(self.page_items_start)
-            .filter(|it| matches!(it, Placed::Lines { story: StoryRef::Body, .. } | Placed::Cell { story: StoryRef::Body, .. }))
+            .filter(|it| match it {
+                Placed::Lines { story: StoryRef::Body, path, .. } => !framed(path),
+                Placed::Cell { story: StoryRef::Body, .. } => true,
+                _ => false,
+            })
             .map(|it| v_span(it).1)
             .fold(self.top, f32::max)
     }
