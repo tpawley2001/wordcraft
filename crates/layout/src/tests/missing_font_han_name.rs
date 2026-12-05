@@ -30,8 +30,8 @@ fn lay(font: &str) -> (usize, usize) {
 fn a_missing_font_is_looked_up_by_the_script_of_its_name() {
     crate::test_fonts();
     let subs = crate::FontSubstitutes::default();
-    let d = Document::new();
-    for (font, drawn) in [
+    let mut d = Document::new();
+    let fonts = [
         ("仿宋_GB2312", "Microsoft YaHei"),
         ("楷体_GB2312", "Microsoft YaHei"),
         ("方正书宋", "Microsoft YaHei"),
@@ -42,7 +42,10 @@ fn a_missing_font_is_looked_up_by_the_script_of_its_name() {
         ("FooBar_GB2312", "Calibri"),
         ("FooBarGBK", "Calibri"),
         ("Foo GB", "Calibri"),
-    ] {
+    ];
+    // The font table lists them all (one that isn't listed is drawn in Cambria).
+    d.settings.listed_fonts = Some(fonts.iter().map(|(f, _)| f.to_string()).collect());
+    for (font, drawn) in fonts {
         assert_eq!(crate::para::lookup_family(&d, &subs, font), drawn, "{font}");
     }
 }

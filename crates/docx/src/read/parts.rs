@@ -48,10 +48,22 @@ impl Reader<'_> {
         }
     }
 
-    /// The fonts the font table classes as roman (`w:font/w:family w:val="roman"`) or modern, and
+    /// The fonts the font table lists, the ones it classes as roman (`w:font/w:family w:val="roman"`) or modern, and
     /// the alternates it names for them.
     pub(super) fn read_font_families(&mut self, path: &str) {
         let Ok(Some(table)) = self.xml(path) else { return };
+        // Every font the table lists: a missing run font it doesn't list is drawn in Cambria.
+        self.doc.settings.listed_fonts = Some(
+            table
+                .children("w:font")
+                .filter_map(|f| f.attr("w:name"))
+                .flat_map(|n| n.split(';'))
+                .map(str::trim)
+                .filter(|n| !n.is_empty() && n.len() <= MAX_FONT_NAME)
+                .take(MAX_TABLE_FONTS)
+                .map(str::to_string)
+                .collect(),
+        );
         self.doc.settings.roman_fonts = table
             .children("w:font")
             .filter(|f| f.child("w:family").and_then(|v| v.attr("w:val")) == Some("roman"))

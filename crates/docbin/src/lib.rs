@@ -156,6 +156,12 @@ const MAX_ROMAN_FONTS: usize = 2000;
 /// Longest font name, in bytes, listed in `Settings::roman_fonts`.
 const MAX_ROMAN_FONT_NAME: usize = 256;
 
+/// The names of every font of the font table, trimmed, in table order, capped as [`roman_fonts`]
+/// is: Word draws a missing run font the table doesn't list in Cambria.
+pub(crate) fn listed_fonts<'a>(names: impl Iterator<Item = &'a str>) -> Option<Vec<String>> {
+    Some(names.map(str::trim).filter(|n| !n.is_empty() && n.len() <= MAX_ROMAN_FONT_NAME).take(MAX_ROMAN_FONTS).map(str::to_string).collect())
+}
+
 /// The names of the fonts whose FFN family class (`ff`, [MS-DOC] §2.9.82) is roman, in table
 /// order, from `(ff, name)` pairs.
 pub(crate) fn roman_fonts<'a>(fonts: impl Iterator<Item = (u8, &'a str)>) -> Vec<String> {
@@ -357,6 +363,7 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     // drawable alternate in a serif face.
     doc.settings.modern_fonts = modern_fonts(font_entries.iter().map(|f| (f.ff, f.chs, f.name.as_str())));
     doc.settings.font_alt_names = font_alt_names(&font_entries);
+    doc.settings.listed_fonts = listed_fonts(font_entries.iter().map(|f| f.name.as_str()));
     if let Some(core) = metadata::read(&mut comp) {
         doc.core = core;
     }

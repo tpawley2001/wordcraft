@@ -1623,6 +1623,8 @@ pub(super) struct DocSettingWords {
     /// an East Asian character set), in table order.
     pub(super) roman_fonts: Vec<String>,
     pub(super) modern_fonts: Vec<String>,
+    /// Every font the font table names, in table order, each once, at most [`MAX_FAMILY_FONTS`].
+    pub(super) listed_fonts: Vec<String>,
     /// [`KEPT_COMPAT_WORDS`] as they came, in file order, each once with its last parameter.
     compat_words: Vec<String>,
 }
@@ -1738,6 +1740,9 @@ impl DocSettingWords {
         s.compat_flags = compat_flags_of(&self.compat_words);
         s.space_before_after_page_break = !s.compat_flags.suppress_sp_bf_after_pg_brk;
         s.modern_fonts.clone_from(&self.modern_fonts);
+        // Word builds its font table from `\fonttbl`: a missing run font it doesn't list is drawn
+        // in Cambria (unverified for RTF, most likely as for DOCX).
+        s.listed_fonts = Some(self.listed_fonts.clone());
         if let Some(v) = self.view {
             s.view = v;
         }

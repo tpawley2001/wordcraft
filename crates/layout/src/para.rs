@@ -709,6 +709,7 @@ mod tests {
         crate::test_fonts();
         let subs = crate::FontSubstitutes::default();
         let mut d = Document::new();
+        d.settings.listed_fonts = Some(["No Such Swiss Font", "No Such Modern Font", "No Such Brand Font"].map(String::from).to_vec());
         assert_eq!(lookup_family(&d, &subs, "No Such Swiss Font"), MISSING_SANS_FONT);
         d.settings.modern_fonts = vec!["No Such Modern Font".into()];
         assert_eq!(lookup_family(&d, &subs, "No Such Modern Font"), MISSING_SANS_FONT);
@@ -729,6 +730,35 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_font_the_font_table_does_not_list_is_looked_up_as_cambria() {
+        // Measured in Word for Windows 16.0 (#7064 row F): a missing run font the font table
+        // doesn't list is drawn in Cambria; one it lists without the roman class in Calibri.
+        crate::test_fonts();
+        let subs = crate::FontSubstitutes::default();
+        let mut d = Document::new();
+        d.settings.listed_fonts = Some(vec!["Calibri".into(), "Zzyzx Sans".into()]);
+        assert_eq!(lookup_family(&d, &subs, "Zzyzx Sans"), MISSING_SANS_FONT);
+        d.settings.listed_fonts = Some(vec!["Calibri".into()]);
+        assert_eq!(lookup_family(&d, &subs, "Zzyzx Sans"), MISSING_ROMAN_FONT);
+        // A core font's name still comes first.
+        assert_eq!(lookup_family(&d, &subs, "Times Zzyzx"), "Times New Roman");
+    }
+
+    #[test]
+    fn without_a_font_table_a_missing_font_keeps_its_name() {
+        // ODT, HTML and Markdown have no Word font table: a missing font keeps its name, so its
+        // metric twin or serif, mono or sans substitute draws it, not Calibri.
+        crate::test_fonts();
+        let subs = crate::FontSubstitutes::default();
+        let d = Document::new();
+        assert!(d.settings.listed_fonts.is_none());
+        for font in ["Liberation Serif", "Georgia", "Liberation Mono", "Zzyzx Sans"] {
+            assert_eq!(lookup_family(&d, &subs, font), font, "{font}");
+        }
+        assert_eq!(lookup_family(&d, &subs, "Times Zzyzx"), "Times New Roman");
+    }
+
+    #[test]
     fn a_missing_font_named_after_a_core_font_is_drawn_in_that_font() {
         // Measured in Word for Windows 16.0.20625: a missing font whose name starts with Arial or
         // Helv is drawn in Arial, with Times in Times New Roman, with Courier in Courier New, with
@@ -739,6 +769,7 @@ mod tests {
         let mut d = Document::new();
         d.settings.roman_fonts = vec!["Arial Foo".into(), "Times MT Missing".into()];
         d.settings.modern_fonts = vec!["Helvetica Foo".into()];
+        d.settings.listed_fonts = Some(["Verdana MT", "Georgia Foo", "Foo Arial"].map(String::from).to_vec());
         for (font, drawn) in [
             ("Arial MT", "Arial"),
             ("ArialFoo", "Arial"),
