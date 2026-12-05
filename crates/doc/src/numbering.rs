@@ -1055,6 +1055,32 @@ mod tests {
         assert_eq!(indexed.state, linear.state);
         assert_eq!(indexed.seen, linear.seen);
     }
+
+    #[test]
+    fn start_zero_counters_increment_properly() {
+        let mut n = Numbering::default();
+        let id = n.add_list(ListKind::Numbered);
+        if let Some(a) = n.abstracts.first_mut() {
+            a.levels[0].start = 0;
+            a.levels[0].text = "Item %1.".into();
+        }
+        let mut c = Counters::default();
+        assert_eq!(c.next_label(&n, id, 0).unwrap().0, "Item 0.");
+        assert_eq!(c.next_label(&n, id, 0).unwrap().0, "Item 1.");
+        assert_eq!(c.next_label(&n, id, 0).unwrap().0, "Item 2.");
+    }
+
+    #[test]
+    fn start_override_of_zero_starts_at_zero() {
+        let mut n = Numbering::default();
+        let id = n.add_list(ListKind::Numbered);
+        if let Some(num) = n.nums.iter_mut().find(|x| x.id == id) {
+            num.start_overrides = vec![(0, 0)];
+        }
+        let mut c = Counters::default();
+        let labels: Vec<String> = (0..3).map(|_| c.next_label(&n, id, 0).unwrap().0).collect();
+        assert_eq!(labels, ["0.", "1.", "2."]);
+    }
 }
 
 /// Which paragraph style owns each (abstract list, level): Word labels and counts a style-numbered
