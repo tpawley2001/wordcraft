@@ -153,7 +153,7 @@ pub fn field_kind(name: &str) -> FieldKind {
 pub struct FieldForm {
     pub category: String,
     pub name: String,
-    /// `\@` picture for date fields.
+    /// `\@` picture for date fields. Empty uses the field language's default.
     pub date_format: String,
     /// `\*` value for number fields (empty = none).
     pub number_format: String,
@@ -192,7 +192,7 @@ impl FieldForm {
         let mut f = FieldForm {
             category: FIELD_CATEGORIES.first().copied().unwrap_or("(All)").to_string(),
             name: "DATE".into(),
-            date_format: DATE_FORMATS.first().copied().unwrap_or("M/d/yyyy").to_string(),
+            date_format: String::new(),
             number_format: String::new(),
             text_format: String::new(),
             typed_text_formats: Vec::new(),
@@ -243,7 +243,7 @@ impl FieldForm {
         };
         self.style_switches.clear();
         if field_kind(name) == FieldKind::Date {
-            self.date_format = if name == "TIME" { "h:mm am/pm" } else { "M/d/yyyy" }.into();
+            self.date_format.clear();
         }
         self.code = self.instruction();
     }
@@ -432,9 +432,12 @@ fn field_options(ui: &mut Ui, f: &mut FieldForm, t: &Tokens) {
             ui.add(egui::TextEdit::singleline(&mut f.date_format).desired_width(f32::INFINITY));
             egui::Frame::new().stroke(Stroke::new(1.0, t.border)).inner_margin(2.0).show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("field_dates").max_height(170.0).auto_shrink([false, false]).show(ui, |ui| {
+                    if ui.selectable_label(f.date_format.trim().is_empty(), tl!("Default (field language)")).clicked() {
+                        f.date_format.clear();
+                    }
                     for pic in DATE_FORMATS {
                         let sample = wordcraft_engine::cmd::insert::format_date(pic);
-                        if ui.selectable_label(f.date_format == *pic, sample).on_hover_text(*pic).clicked() {
+                        if ui.selectable_label(f.date_format.trim() == *pic, sample).on_hover_text(*pic).clicked() {
                             f.date_format = (*pic).to_string();
                         }
                     }

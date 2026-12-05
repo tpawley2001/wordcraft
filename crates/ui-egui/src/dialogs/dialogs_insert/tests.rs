@@ -121,7 +121,7 @@ fn symbol_dialog_inserts_with_its_font() {
 fn field_dialog_builds_the_instruction() {
     let a = app();
     let mut f = FieldForm::new(&a);
-    assert_eq!(f.instruction(), r#"DATE \@ "M/d/yyyy" \* MERGEFORMAT"#);
+    assert_eq!(f.instruction(), r"DATE \* MERGEFORMAT");
     f.date_format = "yyyy-MM-dd".into();
     f.preserve = false;
     assert_eq!(f.instruction(), r#"DATE \@ "yyyy-MM-dd""#);
@@ -147,6 +147,85 @@ fn field_dialog_builds_the_instruction() {
     assert_eq!(f.final_code(), "NUMPAGES \\* Arabic");
     f.code = "  ".into();
     assert!(f.params().is_none());
+}
+
+#[test]
+fn field_dialog_date_and_time_defaults_follow_the_field_language_on_update() {
+    use wordcraft_doc::InlineObject;
+    use wordcraft_engine::cmd::{insert::format_date_at_in, local_offset_secs, now_unix};
+
+    // This branch's German TIME default is the Word-measured `h:mm am/pm` with no designators
+    // (`engine::tests::time_region_word`); upstream's dialog test expects its own `HH:mm`.
+    let locales = [("de-DE", "h:mm am/pm", "dd.MM.yyyy", "04.12.2026"), ("en-US", "h:mm am/pm", "M/d/yyyy", "12/4/2026")];
+    for (lang, time, date, created) in locales {
+        let mut a = app();
+        a.session.doc.core.created = "2026-12-04".into();
+        a.session.run("review.language", &json!({"lang": lang, "default": true})).unwrap();
+        let mut form = FieldForm::new(&a);
+        let mut expected = Vec::new();
+        let start = now_unix();
+        for name in ["TIME", "DATE", "CREATEDATE", "SAVEDATE", "PRINTDATE"] {
+            let picture = if name == "TIME" { time } else { date };
+            a.run("insert.field", json!({"instr": name})).unwrap();
+            expected.push((name.to_string(), picture));
+
+            form.select(name);
+            assert!(form.date_format.is_empty(), "{name} starts from the field-language default");
+            let instruction = format!(r"{name} \* MERGEFORMAT");
+            assert_eq!(form.final_code(), instruction);
+            let params = form.params().expect("the dialog inserts a field");
+            a.run("insert.field", params).unwrap();
+            expected.push((instruction, picture));
+        }
+
+        for (name, picture) in [("TIME", "HH:mm:ss"), ("DATE", "yyyy-MM-dd")] {
+            form.select(name);
+            form.date_format = picture.into();
+            let params = form.params().unwrap();
+            a.run("insert.field", params).unwrap();
+            expected.push((format!(r#"{name} \@ "{picture}" \* MERGEFORMAT"#), picture));
+        }
+
+        let check = |a: &WordApp, from, to| {
+            let p = a.session.doc.body.first().and_then(|b| b.as_para()).unwrap();
+            assert_eq!(p.objects.len(), expected.len());
+            let mut bare: Option<&String> = None;
+            for (object, (instruction, picture)) in p.objects.iter().zip(&expected) {
+                let InlineObject::Field { instr, result, .. } = object else { panic!("expected {instruction}") };
+                assert_eq!(instr, instruction);
+                let document_date = ["CREATEDATE", "SAVEDATE", "PRINTDATE"].iter().any(|n| instr.starts_with(n));
+                if document_date {
+                    // This branch gives the document date fields Word's date-and-time default
+                    // (`engine::cmd::references::document_dates`): the dialog's field shows what
+                    // the bare field shows, and CREATEDATE starts with the created date.
+                    if instr.starts_with("CREATEDATE") {
+                        assert!(result.starts_with(created), "{lang}: {instr} showed {result:?}, expected {created}");
+                    }
+                    if instr.contains("MERGEFORMAT") {
+                        assert_eq!(Some(result), bare, "{lang}: {instr} matches the bare field");
+                    }
+                    bare = Some(result);
+                } else {
+                    // The clock can roll over while the command is running.
+                    assert!(
+                        (from..=to).any(|t| *result == format_date_at_in(picture, Some(lang), t, local_offset_secs(t))),
+                        "{lang}: {instr} showed {result:?}, expected {picture}"
+                    );
+                }
+            }
+        };
+        check(&a, start, now_unix());
+
+        let p = a.session.doc.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
+        for o in &mut p.objects {
+            if let InlineObject::Field { result, .. } = o {
+                *result = "stale".into();
+            }
+        }
+        let start = now_unix();
+        a.run("references.updateFields", json!({"all": true})).unwrap();
+        check(&a, start, now_unix());
+    }
 }
 
 /// Text fields take a capitalization Format: each choice writes its `\*` switch before
