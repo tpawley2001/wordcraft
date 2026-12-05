@@ -1938,7 +1938,13 @@ fn layout_shown(
         gaps.push((lead, trail));
         bottoms.push(row_below + trail);
         edges.push(row_edge);
-        heights.push(if collapsed && !cells.is_empty() { rh.max(0.0) } else { rh.max(4.0) });
+        heights.push(
+            if (collapsed && !cells.is_empty()) || matches!((row.props.height, row.props.height_rule), (Some(h), HeightRule::Exact) if h > 0.0) {
+                rh.max(0.0)
+            } else {
+                rh.max(4.0)
+            },
+        );
         rows.push(cells);
     }
     grow_vertical_merges(&rows, &mut heights);

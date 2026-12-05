@@ -7849,6 +7849,62 @@ fn row_height(l: &DocLayout, row: usize) -> f32 {
     l.pages[0].items.iter().find_map(|i| if let Placed::Cell { rect, row: r, .. } = i { (*r == row).then_some(rect.h) } else { None }).unwrap()
 }
 
+#[test]
+fn exact_rows_below_four_points_keep_their_height() {
+    crate::test_fonts();
+    use wordcraft_doc::props::HeightRule;
+
+    let mut doc = Document::new();
+    let mut table = Table::new(40, 1, 200.0);
+    table.props.cell_margins = Some([0.0; 4]);
+    for row in &mut table.rows {
+        row.props.height = Some(2.85);
+        row.props.height_rule = HeightRule::Exact;
+    }
+    doc.body = vec![Arc::new(Block::Table(table))];
+
+    let layout = lay(&doc);
+    let height: f32 = layout
+        .pages
+        .iter()
+        .flat_map(|page| &page.items)
+        .filter_map(|item| if let Placed::Cell { rect, table, .. } = item { (table == &Path::top(0)).then_some(rect.h) } else { None })
+        .sum();
+    assert!((height - 40.0 * 2.85).abs() < 0.1, "40 exact rows should total 114 pt, got {height}");
+}
+
+/// 40 exact rows of 1 pt (20 twips) add 40 pt, not 40 x the 4 pt floor; an exact height of 0
+/// means automatic, so those rows keep the floor (Microsoft 365 Word, 2026-12-04).
+#[test]
+fn exact_one_point_rows_and_zero_exact_rows() {
+    crate::test_fonts();
+    use wordcraft_doc::props::HeightRule;
+
+    let total = |h: f32| {
+        let mut doc = Document::new();
+        let mut table = Table::new(40, 1, 200.0);
+        table.props.cell_margins = Some([0.0; 4]);
+        for row in &mut table.rows {
+            row.props.height = Some(h);
+            row.props.height_rule = HeightRule::Exact;
+        }
+        doc.body = vec![Arc::new(Block::Table(table))];
+        let layout = lay(&doc);
+        let heights: Vec<f32> = layout
+            .pages
+            .iter()
+            .flat_map(|page| &page.items)
+            .filter_map(|item| if let Placed::Cell { rect, table, .. } = item { (table == &Path::top(0)).then_some(rect.h) } else { None })
+            .collect();
+        heights
+    };
+    let one: f32 = total(1.0).iter().sum();
+    assert!((one - 40.0).abs() <= 0.05, "40 exact 1 pt rows should total 40 pt, got {one}");
+    let auto = total(0.0);
+    assert_eq!(auto.len(), 40);
+    assert!(auto.iter().all(|h| *h >= 4.0 - 0.01), "exact height 0 is automatic and keeps the 4 pt floor: {auto:?}");
+}
+
 /// The laid-out paragraph in cell (row, col) of the table at body index 1.
 fn cell_para(l: &DocLayout, row: u32, col: u32) -> Arc<ParaLayout> {
     l.pages[0]
