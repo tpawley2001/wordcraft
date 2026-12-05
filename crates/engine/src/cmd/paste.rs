@@ -560,6 +560,48 @@ fn blockquote_margins(html: &str) -> (f32, f32) {
     (left, right)
 }
 
+/// The picture addresses in a `srcset`: each candidate's URL, without its width or density
+/// descriptor.
+fn srcset_urls(srcset: &str) -> impl Iterator<Item = &str> {
+    let mut rest = srcset;
+    std::iter::from_fn(move || {
+        loop {
+            rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+            if rest.is_empty() {
+                return None;
+            }
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            let (raw, tail) = rest.split_at(end);
+            let url = raw.trim_end_matches(',');
+            rest = tail;
+            if !raw.ends_with(',') {
+                // Skip the descriptor up to the next candidate.
+                rest = rest.split_once(',').map_or("", |(_, next)| next);
+            }
+            if !url.is_empty() {
+                return Some(url);
+            }
+        }
+    })
+}
+
+/// Whether a clipboard holding `html` and `text` is a browser's copy of one picture: the markup
+/// holds a lone `img`, and the text is empty or only says which picture (its address, a `srcset`
+/// address, its alt text or its title, or the address and the alt text on two lines). Its pixels
+/// are then what to paste, not that text.
+pub fn single_image_offer(html: &str, text: Option<&str>) -> bool {
+    let Some(img) = wordcraft_formats::html::lone_image(html_fragment(html)) else {
+        return false;
+    };
+    let text = text.unwrap_or_default().trim();
+    text.is_empty()
+        || text == img.alt
+        || text == img.title
+        || text == img.src
+        || srcset_urls(&img.srcset).any(|url| url == text)
+        || text.split_once('\n').is_some_and(|(address, description)| address.trim() == img.src && description.trim() == img.alt)
+}
+
 /// The HTML itself from a Windows "HTML Format" (CF_HTML) clipboard payload — a `Version:` header
 /// giving byte offsets — or the text unchanged. Hostile offsets fall back to the text after the
 /// header.

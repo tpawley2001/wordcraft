@@ -7,7 +7,7 @@
 //! comes from other programs: sizes are capped before it reaches the engine.
 
 use serde_json::Value;
-use wordcraft_engine::cmd::paste::{MAX_PASTE_BYTES, MAX_PICTURE_BYTES};
+use wordcraft_engine::cmd::paste::{MAX_PASTE_BYTES, MAX_PICTURE_BYTES, single_image_offer};
 
 use crate::{WordApp, paste_picture};
 
@@ -51,6 +51,7 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
         return Some(r);
     }
     let o = params.as_object_mut()?;
+    let explicit = ["text", "html", "rtf", "picture"].iter().any(|k| o.contains_key(*k));
     // A caller that captured ownership already (Paste Special's dialog) keeps that value.
     if app.services.clipboard_is_own.is_some() && !o.contains_key("privateClipboard") {
         let own = app.clipboard_published && app.services.clipboard_is_own.as_ref().is_some_and(|f| f());
@@ -87,6 +88,20 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
     if let Some(rtf) = app.services.clipboard_rtf.as_ref().and_then(|f| f()).filter(fits) {
         o.insert("rtf".into(), Value::String(rtf));
     }
+    // A browser's Copy Image puts markup holding just the `img` beside the pixels, and maybe its
+    // address, alt text or title as text: the picture is what was copied, not that text.
+    let owned = app.session.clipboard.is_some() && o.get("privateClipboard").and_then(Value::as_bool) == Some(true);
+    if id == "edit.paste"
+        && !explicit
+        && !owned
+        && app.session.math.is_none()
+        && !cfg!(target_arch = "wasm32")
+        && o.get("html").and_then(Value::as_str).is_some_and(|html| single_image_offer(html, o.get("text").and_then(Value::as_str)))
+        && let Some(r) = paste_picture::paste_image(app)
+    {
+        return Some(r);
+    }
+    let o = params.as_object_mut()?;
     // Native bitmap/image formats are for other programs. Our own paste keeps the original
     // fragment (size, cropping and floating-picture properties), while its owner mark lasts.
     if app.session.clipboard.is_some() && o.get("privateClipboard").and_then(Value::as_bool) == Some(true) {

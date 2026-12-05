@@ -123,9 +123,12 @@ impl WordApp {
             return r;
         }
         // Paste without system clipboard text: a picture there is newer than our own copy (copying
-        // here replaces it with text), so it wins (#45).
+        // here replaces it with text), so it wins (#45). Empty HTML or RTF beside it (an `img`
+        // linking to the web, `{\rtf1}`) doesn't stop it. An equation being edited takes no
+        // picture: the paste goes to it and says what it can't use.
         if id == "edit.paste"
             && params.get("text").is_none()
+            && self.session.math.is_none()
             && let Some(r) = paste_picture::paste(self)
         {
             return r;
