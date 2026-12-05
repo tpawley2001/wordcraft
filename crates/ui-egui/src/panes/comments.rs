@@ -160,11 +160,12 @@ fn drafts(app: &mut WordApp) -> &mut CommentDrafts {
 /// draft until the field loses focus; then [`commit_comment`] writes it back with one
 /// `review.editComment`, so each editing session is one undo step.
 pub(crate) fn comment_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option<egui::FontId>, focus: bool) {
-    let Some(part) = app.session.doc.comments.get(&id).map(|c| c.part) else { return };
-    let draft = drafts(app).edits.get(&id).cloned();
+    let Some((part, resolved)) = app.session.doc.comments.get(&id).map(|c| (c.part, c.resolved)) else { return };
+    let draft = if resolved { None } else { drafts(app).edits.get(&id).cloned() };
     let mut text = draft.unwrap_or_else(|| app.session.doc.plain_text(StoryRef::Part(part)));
     // Read-only where comments can't change (a protected document), so nothing is typed in vain.
-    let editable = crate::widgets::enabled(app, "review.editComment");
+    // A resolved comment's text stays visible, but it can't be edited until it is reopened.
+    let editable = !resolved && crate::widgets::enabled(app, "review.editComment");
     let field = field_id(app, ui, "comment_edit", id);
     let mut edit = egui::TextEdit::multiline(&mut text)
         .id(field)
@@ -176,6 +177,9 @@ pub(crate) fn comment_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Opti
         edit = edit.font(f.clone());
     }
     let r = capped_field(ui, field.with("scroll"), font.as_ref(), edit);
+    if resolved {
+        return;
+    }
     if focus {
         r.request_focus();
     }

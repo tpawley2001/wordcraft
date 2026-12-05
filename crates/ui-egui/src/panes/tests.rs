@@ -1251,3 +1251,91 @@ fn a_search_result_in_a_header_tells_no_page() {
     let paged = h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with("Page "))).count();
     assert_eq!(paged, 0, "a header match has no page tip");
 }
+
+/// A resolved comment's text in the Comments pane can't be edited (focused or typed into) until it
+/// is reopened; an open comment's text still is, and a protected document keeps every comment
+/// read-only.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_resolved_comment_card_stays_read_only_until_reopened() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use serde_json::json;
+    use wordcraft_doc::StoryRef;
+    type H = egui_kittest::Harness<'static, crate::WordApp>;
+
+    const FIRST: &str = "First comment.";
+    const SECOND: &str = "Second comment.";
+    let mut app = crate::WordApp::new(
+        wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Alpha paragraph one.\n\nBeta paragraph two.")),
+        crate::Services::default(),
+    );
+    app.run("select.text", json!({"text": "Alpha"})).unwrap();
+    app.run("review.newComment", json!({"text": FIRST})).unwrap();
+    app.run("select.text", json!({"text": "Beta"})).unwrap();
+    app.run("review.newComment", json!({"text": SECOND})).unwrap();
+    app.run("view.commentsPane", json!({"value": true})).unwrap();
+    let mut h = pane_harness(app);
+    let ids: Vec<u32> = h.state().session.doc.comments.keys().copied().collect();
+    let read = |h: &H, id| {
+        let doc = &h.state().session.doc;
+        doc.plain_text(StoryRef::Part(doc.comments[&id].part))
+    };
+    let click_at = |h: &mut H, pos: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(pos));
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+        h.step();
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.run_steps(3);
+    };
+    // The pane's card field showing `text` (a balloon may show the same text further right).
+    let field = |h: &H, text: &str| {
+        h.query_all_by_role(Role::MultilineTextInput)
+            .filter(|n| n.value().as_deref() == Some(text))
+            .map(|n| n.rect())
+            .min_by(|a, b| a.min.x.total_cmp(&b.min.x))
+            .expect("the comment's field")
+    };
+    let attempt_edit = |h: &mut H, text: &str, editable: bool| {
+        let at = field(h, text).center();
+        click_at(h, at);
+        let focused =
+            h.query_all_by_role(Role::MultilineTextInput).any(|node| node.value().as_deref() == Some(text) && node.accesskit_node().is_focused());
+        assert_eq!(focused, editable, "focus for {text:?}");
+        press(h, egui::Key::End, egui::Modifiers::NONE);
+        h.event(egui::Event::Text(" Edited.".into()));
+        h.run_steps(2);
+        let page = h.state().canvas.page_rects[0].center();
+        click_at(h, page);
+    };
+    let resolve = h.query_all_by_role_and_label(Role::Button, "Resolve").map(|node| node.rect().center()).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    click_at(&mut h, resolve);
+    assert!(h.state().session.doc.comments[&ids[0]].resolved);
+
+    attempt_edit(&mut h, FIRST, false);
+    assert_eq!(read(&h, ids[0]), FIRST);
+    assert!(!crate::panes::has_comment_drafts(h.state()));
+    attempt_edit(&mut h, SECOND, true);
+    assert_eq!(read(&h, ids[1]), "Second comment. Edited.");
+
+    let own_author = h.state().session.doc.comments[&ids[0]].author.clone();
+    h.state_mut().run("file.setAuthor", json!({"name": "Different Author"})).unwrap();
+    h.run_steps(3);
+    assert_ne!(h.state().session.author, own_author);
+    attempt_edit(&mut h, FIRST, false);
+    assert_eq!(read(&h, ids[0]), FIRST);
+    h.state_mut().run("file.setAuthor", json!({"name": own_author})).unwrap();
+    h.run_steps(3);
+
+    let reopen = h.get_by_role_and_label(Role::Button, "Reopen").rect().center();
+    click_at(&mut h, reopen);
+    assert!(!h.state().session.doc.comments[&ids[0]].resolved);
+    attempt_edit(&mut h, FIRST, true);
+    assert_eq!(read(&h, ids[0]), "First comment. Edited.");
+
+    h.state_mut().run("review.restrict", json!({"mode": "readOnly"})).unwrap();
+    h.run_steps(3);
+    attempt_edit(&mut h, "First comment. Edited.", false);
+    assert_eq!(read(&h, ids[0]), "First comment. Edited.");
+    assert!(!crate::panes::has_comment_drafts(h.state()));
+}
