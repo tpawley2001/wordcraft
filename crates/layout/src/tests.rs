@@ -3981,9 +3981,30 @@ fn a_vertical_merge_across_a_page_break_stays_inside_the_page() {
             _ => VMerge::None,
         };
     }
+    t.rows[14].cells[0].props.shading = Some(wordcraft_doc::props::Rgb(200, 0, 0));
+    let line = Some(wordcraft_doc::props::Border::single(1.0));
+    t.props.borders = Some(wordcraft_doc::props::Borders { top: line, left: line, bottom: line, right: line, between: line, inside_v: line });
     d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let body = l.pages[0].body;
+    // The merge closes at the end of its first page, and goes on with its fill on the next.
+    let mut cell0 = None;
+    let mut closes = false;
+    for item in &l.pages[0].items {
+        match item {
+            Placed::Cell { rect, row: 14, cell: 0, .. } => cell0 = Some(*rect),
+            Placed::Rule { x0, x1, y0, y1, .. } if y0 == y1 => {
+                closes |= cell0.is_some_and(|r| *x0 <= r.x + 1.0 && *x1 >= r.x + r.w - 1.0 && *y0 >= r.bottom() - 0.01)
+            }
+            _ => {}
+        }
+    }
+    assert!(closes, "a border closes the merged cell on its first page");
+    let next = l.pages[1].items.iter().find_map(|i| match i {
+        Placed::Fill { rect, .. } if rect.x < cell0.unwrap().x + 1.0 => Some(*rect),
+        _ => None,
+    });
+    assert!(next.is_some_and(|r| r.y <= l.pages[1].body.y + 0.01 && r.h > 40.0), "the fill goes on at the top of the next page: {next:?}");
     let mut spanning = false;
     for item in &l.pages[0].items {
         if let Placed::Cell { rect, row: 14, cell: 0, .. } = item {
@@ -3994,6 +4015,137 @@ fn a_vertical_merge_across_a_page_break_stays_inside_the_page() {
         }
     }
     assert!(spanning, "the merge still spans the rows left on the page");
+}
+
+/// A 2-column table of exact 40 pt rows, `width` wide: column 1 merges rows `merges` (each a
+/// restart and its continuations, shaded D9D9D9 when the flag says so), cell borders single
+/// 0.5 pt.
+fn merged_column_table(rows: usize, width: f32, merges: &[(std::ops::RangeInclusive<usize>, bool)]) -> Table {
+    use wordcraft_doc::props::{HeightRule, Rgb, VMerge};
+    let mut t = Table::new(rows, 2, width);
+    let line = Some(Border::single(0.5));
+    for (i, row) in t.rows.iter_mut().enumerate() {
+        row.props.height = Some(40.0);
+        row.props.height_rule = HeightRule::Exact;
+        for c in &mut row.cells {
+            c.props.borders = Some(Borders { top: line, left: line, bottom: line, right: line, ..Borders::default() });
+        }
+        if let Some((m, shaded)) = merges.iter().find(|(m, _)| m.contains(&i)) {
+            row.cells[0].props.vmerge = if i == *m.start() { VMerge::Restart } else { VMerge::Continue };
+            if i == *m.start() && *shaded {
+                row.cells[0].props.shading = Some(Rgb(0xD9, 0xD9, 0xD9));
+            }
+        }
+    }
+    t
+}
+
+/// The bottoms of the cells of the table's second column in `items`, and their tops.
+fn second_column_span(items: &[Placed], x_min: f32) -> Option<(f32, f32)> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            Placed::Cell { rect, cell: 1, .. } if rect.x >= x_min - 0.01 => Some((rect.y, rect.bottom())),
+            _ => None,
+        })
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+/// Whether `items` hold a horizontal line at `y` across the box from `x0` to `x1`.
+fn has_line_across(items: &[Placed], y: f32, (x0, x1): (f32, f32)) -> bool {
+    items.iter().any(|i| {
+        matches!(i, Placed::Rule { x0: a, x1: b, y0, y1, .. }
+            if (y0 - y1).abs() < 0.01 && (y0 - y).abs() < 0.5 && a.min(*b) <= x0 + 1.0 && a.max(*b) >= x1 - 1.0)
+    })
+}
+
+/// #8872 (ECMA-376 17.4.85): Word draws a vertically merged cell that a page break splits as two
+/// boxes. The part on the first page ends with the last row there and closes with the cell's
+/// bottom border; the part on the next page opens with a top border and keeps the shading, which
+/// is painted under the cell's borders.
+#[test]
+fn a_vertical_merge_split_by_a_page_closes_and_opens_with_borders_upstream() {
+    crate::test_fonts();
+    let mut d = Document::new();
+    let t = merged_column_table(31, 468.0, &[(0..=30, true)]);
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2, "the table crosses a page");
+    let (p1, p2) = (&l.pages[0], &l.pages[1]);
+    let cell = p1.items.iter().find_map(|i| match i {
+        Placed::Cell { rect, row: 0, cell: 0, .. } => Some(*rect),
+        _ => None,
+    });
+    let cell = cell.expect("the merged cell is on the first page");
+    let (_, last_bottom) = second_column_span(&p1.items, cell.right()).expect("rows on the first page");
+    assert!(last_bottom <= p1.body.bottom() + 0.01, "the rows stay inside the page");
+    assert!((cell.bottom() - last_bottom).abs() < 0.01, "the cell area ends with the last row on the page: {cell:?}, {last_bottom}");
+    let fill = p1.items.iter().find_map(|i| match i {
+        Placed::Fill { rect, .. } if (rect.x - cell.x).abs() < 0.01 => Some(*rect),
+        _ => None,
+    });
+    assert!(fill.is_some_and(|f| (f.bottom() - last_bottom).abs() < 0.01), "the fill ends with the last row on the page: {fill:?}");
+    assert!(has_line_across(&p1.items, last_bottom, (cell.x, cell.right())), "a bottom border closes the cell on the first page");
+    let (first_top, _) = second_column_span(&p2.items, cell.right()).expect("rows on the next page");
+    let fill = p2.items.iter().position(|i| matches!(i, Placed::Fill { rect, .. } if (rect.x - cell.x).abs() < 0.01));
+    let rect = fill.and_then(|k| match p2.items.get(k) {
+        Some(Placed::Fill { rect, .. }) => Some(*rect),
+        _ => None,
+    });
+    assert!(rect.is_some_and(|r| (r.y - first_top).abs() < 0.01 && r.h > 40.0), "the fill goes on from the first row's top: {rect:?}");
+    assert!(has_line_across(&p2.items, first_top, (cell.x, cell.right())), "a top border opens the cell on the next page");
+    // The fill is painted before the borders, so it covers none of them.
+    let first_rule = p2.items.iter().position(|i| matches!(i, Placed::Rule { .. }));
+    assert!(fill < first_rule, "the fill goes under the borders");
+}
+
+/// #8872: an unshaded merge in the same column as an earlier shaded one gets no fill where it
+/// goes on at the top of a page.
+#[test]
+fn an_unshaded_merge_after_a_shaded_one_has_no_fill_on_the_next_page_upstream() {
+    crate::test_fonts();
+    let mut d = Document::new();
+    let t = merged_column_table(31, 468.0, &[(0..=1, true), (2..=30, false)]);
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2, "the table crosses a page");
+    assert!(l.pages[0].items.iter().any(|i| matches!(i, Placed::Fill { .. })), "the shaded merge is filled");
+    assert!(!l.pages[1].items.iter().any(|i| matches!(i, Placed::Fill { .. })), "the unshaded merge takes no fill");
+}
+
+/// #8872: a merge split by a column break closes and opens as at a page break.
+#[test]
+fn a_vertical_merge_split_by_a_column_closes_and_opens_with_borders_upstream() {
+    crate::test_fonts();
+    let mut d = Document::new();
+    d.last_section.columns.count = 2;
+    let t = merged_column_table(31, 200.0, &[(0..=30, true)]);
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let p = &l.pages[0];
+    let cells: Vec<Rect> = p
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Placed::Cell { rect, cell: 0, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    let first = *cells.first().expect("the merged cell is on the page");
+    let second = cells.iter().copied().find(|r| r.x > first.right());
+    let second = second.expect("the table goes on in the second column");
+    // Only the rows in the first column.
+    let here: Vec<Placed> = p.items.iter().filter(|i| matches!(i, Placed::Cell { rect, .. } if rect.x < second.x)).cloned().collect();
+    let (_, last_bottom) = second_column_span(&here, first.right()).expect("rows in the first column");
+    assert!((first.bottom() - last_bottom).abs() < 0.01, "the cell area ends with the column's last row: {first:?}, {last_bottom}");
+    assert!(has_line_across(&p.items, last_bottom, (first.x, first.right())), "a bottom border closes the cell in the first column");
+    let (top, _) = second_column_span(&p.items, second.right()).expect("rows in the second column");
+    let fill = p.items.iter().find_map(|i| match i {
+        Placed::Fill { rect, .. } if (rect.x - second.x).abs() < 0.01 => Some(*rect),
+        _ => None,
+    });
+    assert!(fill.is_some_and(|r| (r.y - top).abs() < 0.01 && r.h > 40.0), "the fill goes on in the second column: {fill:?}");
+    assert!(has_line_across(&p.items, top, (second.x, second.right())), "a top border opens the cell in the second column");
 }
 
 #[test]

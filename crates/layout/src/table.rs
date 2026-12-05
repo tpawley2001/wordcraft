@@ -181,6 +181,24 @@ pub struct TableLayout {
     pub x: f32,
     pub width: f32,
     pub rows: Vec<RowLayout>,
+    /// Per row (laid-out index): what vertical merges running over a page or column break add
+    /// to it where it ends or starts one (#8872).
+    pub(crate) merge_edges: Vec<MergeEdges>,
+}
+
+/// Items of a row for vertical merges crossing a page or column break (#8872). Rows are laid
+/// out before they meet a page, so these are placed only when the row starts or ends one. Word
+/// draws such a merge as two boxes: the part on the first page closes with the cell's bottom
+/// border at the last row there, and the part on the next page opens with a top border and keeps
+/// the cell's shading.
+#[derive(Clone, Default)]
+pub(crate) struct MergeEdges {
+    /// When the row is the first on a page or column: the continuing merge's fill (from the
+    /// row's top to the merge's end) and the border opening it.
+    pub top: Vec<Placed>,
+    /// When the row is the last on a page or column: the bottom border closing a merge that
+    /// runs on (at the row's bottom).
+    pub end: Vec<Placed>,
 }
 
 const DEFAULT_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
@@ -2218,8 +2236,11 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
         .collect();
     // Second pass: place cells with their row height, fills and borders.
     let mut out = Vec::with_capacity(rows.len());
+    let mut merge_edges = Vec::with_capacity(rows.len());
+    let mut merge_runs = MergeRuns { heights: &heights, cont: &cont, fills: std::collections::HashMap::new() };
     for (ri, cells) in rows.into_iter().enumerate() {
         let rh = heights.get(ri).copied().unwrap_or(0.0);
+        let mut merge_at = MergeEdges::default();
         let exact = t.rows.get(ri).is_some_and(|r| r.props.height_rule == HeightRule::Exact && r.props.height.is_some_and(|h| h > 0.0));
         let mut items = Vec::new();
         let mut parts = Vec::with_capacity(cells.len());
@@ -2405,6 +2426,8 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             {
                 items.push(Placed::Rule { x0: hx0, y0: y1, x1: hx1, y1, border: e });
             }
+            let cell = MergeCell { g: c.g, vmerge: c.vmerge, fill: c.fill, x: c.x, w: c.w, opening: c.opening, bottom: b.bottom, spaced };
+            merge_runs.note(&mut merge_at, cell, (ri, rh), (hx0, hx1), last_of_merge);
             if let Some(e) = b.left.filter(|e| e.is_drawn() && !spaced) {
                 items.push(Placed::Rule { x0, y0, x1: x0, y1, border: e });
             }
@@ -2462,8 +2485,68 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             merges,
             turned,
         });
+        merge_edges.push(merge_at);
     }
-    TableLayout { x, width: total, rows: out }
+    TableLayout { x, width: total, rows: out, merge_edges }
+}
+
+/// What [`MergeEdges`] takes from a table's rows as they are placed.
+struct MergeRuns<'a> {
+    heights: &'a [f32],
+    /// Grid columns holding a vertical-merge continuation, per row.
+    cont: &'a [Vec<usize>],
+    /// The shading of each grid column's current vertical merge (none for an unshaded one).
+    fills: std::collections::HashMap<usize, Rgb>,
+}
+
+/// What [`MergeRuns::note`] reads of a cell.
+#[derive(Clone, Copy)]
+struct MergeCell {
+    g: usize,
+    vmerge: VMerge,
+    fill: Option<Rgb>,
+    x: f32,
+    w: f32,
+    opening: Option<Border>,
+    bottom: Option<Border>,
+    /// With spacing between cells (each cell its own box): nothing to add.
+    spaced: bool,
+}
+
+impl MergeRuns<'_> {
+    /// Add to `edges` what cell `c` of row `ri` (`rh` tall) gives a merge crossing a page or
+    /// column break there: its horizontal borders run from `hx0` to `hx1`.
+    fn note(&mut self, edges: &mut MergeEdges, c: MergeCell, (ri, rh): (usize, f32), (hx0, hx1): (f32, f32), last_of_merge: bool) {
+        if c.vmerge == VMerge::Restart {
+            match c.fill {
+                Some(f) => self.fills.insert(c.g, f),
+                None => self.fills.remove(&c.g),
+            };
+        }
+        if c.spaced {
+            return;
+        }
+        // A merge running on past this row closes here if a page or column ends here.
+        if !last_of_merge && let Some(e) = c.bottom.filter(Border::is_drawn) {
+            edges.end.push(Placed::Rule { x0: hx0, y0: rh, x1: hx1, y1: rh, border: e });
+        }
+        // A merge going on in this row opens here, with its shading, if a page or column starts
+        // here: with the border a first row would have, as at a split row's page top.
+        if c.vmerge == VMerge::Continue {
+            let mut left = rh;
+            let mut k = ri + 1;
+            while self.cont.get(k).is_some_and(|v| v.contains(&c.g)) {
+                left += self.heights.get(k).copied().unwrap_or(0.0);
+                k += 1;
+            }
+            if let Some(color) = self.fills.get(&c.g) {
+                edges.top.push(Placed::Fill { rect: Rect::new(c.x, 0.0, c.w, left), color: *color });
+            }
+            if let Some(e) = c.opening.filter(Border::is_drawn) {
+                edges.top.push(Placed::Rule { x0: hx0, y0: 0.0, x1: hx1, y1: 0.0, border: e });
+            }
+        }
+    }
 }
 
 /// What [`crop_to_cell`] did to an item.
