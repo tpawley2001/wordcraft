@@ -266,6 +266,8 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
                         } else {
                             let mut v = Vec::new();
                             blocks_text(&c.blocks, &mut v, &mut ListCounter::default(), depth + 1);
+                            // An empty paragraph adds no space; the cell's other lines join with one.
+                            v.retain(|line| !line.is_empty());
                             cells.push(cell_text(&v.join(" ")));
                         }
                         // A merged cell keeps the columns it covers, so the next cell stays in its column.
@@ -281,11 +283,12 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
     }
 }
 
-/// A table cell's text on one line of the row: each tab, line end, line break, column break
-/// and page break (a CRLF counts as one) becomes one space, so the row's tabs and lines stay
+/// A table cell's text on one line of the row: each tab, line end, line break, column break,
+/// page break and Unicode line or paragraph separator or next-line (a CRLF counts as one)
+/// becomes one space, so the row's tabs and lines stay
 /// the table's; every other character, spaces and no-break spaces included, is kept as it is.
 fn cell_text(s: &str) -> String {
-    s.replace("\r\n", " ").replace(['\t', '\r', '\n', '\u{000B}', '\u{000C}', '\u{000E}'], " ")
+    s.replace("\r\n", " ").replace(['\t', '\r', '\n', '\u{000B}', '\u{000C}', '\u{000E}', '\u{2028}', '\u{2029}', '\u{0085}'], " ")
 }
 
 /// The document's lines as plain text (a line break inside a paragraph is a CRLF).
@@ -614,5 +617,45 @@ mod tests {
     fn table_cells_keep_their_own_spaces() {
         let out = table_lines(vec![vec![text_cell("a\u{00A0}b  c "), text_cell("x\ty"), text_cell("x\ny")]]);
         assert_eq!(out, ["a\u{00A0}b  c \tx y\tx y"]);
+    }
+
+    fn para(s: &str) -> FBlock {
+        let mut p = Para::default();
+        if !s.is_empty() {
+            p.push_text(s, &Fmt::default());
+        }
+        FBlock::Para(p)
+    }
+
+    fn paras_cell(texts: &[&str]) -> Cell {
+        Cell { blocks: texts.iter().copied().map(para).collect(), ..Default::default() }
+    }
+
+    /// #9212: an empty paragraph in a cell adds no space; the user's own spaces stay.
+    #[test]
+    fn empty_cell_paragraphs_add_no_spaces() {
+        let cases: [(&[&str], &str); 5] =
+            [(&["A", "", "B", ""], "A B"), (&["", "A"], "A"), (&["", ""], ""), (&["A ", "B"], "A  B"), (&[" ", "B"], "  B")];
+        for (texts, want) in cases {
+            let out = table_lines(vec![vec![paras_cell(texts), text_cell("end")]]);
+            assert_eq!(out, [format!("{want}\tend")], "cell paragraphs {texts:?}");
+        }
+    }
+
+    /// #9212: a nested table's cell always ends with an empty paragraph; the field has no trailing space.
+    #[test]
+    fn nested_table_cell_ends_without_a_space() {
+        let nested = FTable { rows: vec![vec![text_cell("p"), text_cell("q")]], ..Default::default() };
+        let outer = Cell { blocks: vec![para("X"), FBlock::Table(nested), para("")], ..Default::default() };
+        let out = table_lines(vec![vec![outer, text_cell("end")]]);
+        assert_eq!(out, ["X p q\tend"]);
+    }
+
+    /// #9211: line separator, paragraph separator and NEL in a cell become one space each, so the
+    /// row stays one line.
+    #[test]
+    fn unicode_line_separators_in_a_cell_become_spaces() {
+        let out = table_lines(vec![vec![text_cell("a\u{2028}b\u{2029}c\u{0085}d"), text_cell("x")]]);
+        assert_eq!(out, ["a b c d\tx"]);
     }
 }
