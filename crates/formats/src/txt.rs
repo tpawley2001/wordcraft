@@ -5,7 +5,8 @@
 //! character substitution of Word's File Conversion dialog); list paragraphs get their label and a tab, table
 //! cells are separated by tabs.
 
-use wordcraft_doc::Document;
+use wordcraft_doc::para::LINE_BREAK;
+use wordcraft_doc::{Document, Paragraph, para_block};
 
 pub use wordcraft_doc::encoding::cp1252;
 
@@ -199,7 +200,14 @@ pub fn import(bytes: &[u8]) -> Document {
 fn text_document(text: &str) -> Document {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let clean: String = text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\u{000B}' | '\u{000C}' | '\u{000E}')).collect();
-    Document::from_text(&clean)
+    // A vertical tab is a manual line break inside its paragraph, as Word opens it.
+    let mut doc = Document::new();
+    doc.body = clean
+        .split('\n')
+        .map(|line| para_block(Paragraph::with_text(&line.replace('\u{000B}', &LINE_BREAK.to_string()), Default::default())))
+        .collect();
+    doc.ensure_nonempty();
+    doc
 }
 
 /// [`import`] onto `page`: plain text gives no page size (#1381).
@@ -581,7 +589,7 @@ mod tests {
         let raw = b"Line 1\x0BSoft break\x0ECol break";
         let doc = import(raw);
         let text = doc.plain_text(StoryRef::Body);
-        assert_eq!(text, "Line 1\u{000B}Soft break\u{000E}Col break");
+        assert_eq!(text, format!("Line 1{LINE_BREAK}Soft break\u{000E}Col break"));
     }
 
     fn text_cell(s: &str) -> Cell {
