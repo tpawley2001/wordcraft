@@ -671,18 +671,27 @@ pub fn merge_formatting(s: &Session, frag: &mut Fragment) {
     let para = s.doc.para_at(&start).map(|p| p.props.clone()).unwrap_or_default();
     for b in &mut frag.blocks {
         each_para(b, 0, &mut |p| {
+            // The source paragraph style's `w:cs` and `w:rtl` decide which value its runs are drawn
+            // with (#8537), though its bold and italic values are not kept.
+            let (para_cs, para_rtl) = script_marks_of(s, p.props.style.as_deref());
             p.props = para.clone();
+            let mut at = 0;
             for run in &mut p.runs {
+                let text = p.text.get(at..at + run.len).unwrap_or("");
+                at += run.len;
                 let src = std::mem::replace(&mut run.props, base.clone());
-                let e = emphasis_of(s, &src);
+                let mut e = emphasis_of(s, &src);
+                e.cs = e.cs.or(para_cs);
+                e.rtl = e.rtl.or(para_rtl);
+                let latin_text = has_latin_text(text, &e);
                 // Emphasis the source shows in either script is kept for both, as the Bold and
                 // Italic buttons set it: text pasted into a run marked `w:cs` (Thai from a WPS or
                 // Word file) is drawn with the complex-script bold and italic.
-                if shown(e.bold, e.bold_cs, &e) {
+                if shown(e.bold, e.bold_cs, &e, latin_text) {
                     run.props.bold = Some(true);
                     run.props.bold_cs = Some(true);
                 }
-                if shown(e.italic, e.italic_cs, &e) {
+                if shown(e.italic, e.italic_cs, &e, latin_text) {
                     run.props.italic = Some(true);
                     run.props.italic_cs = Some(true);
                 }
@@ -720,14 +729,36 @@ fn emphasis_of(s: &Session, src: &wordcraft_doc::CharProps) -> wordcraft_doc::Ch
     e
 }
 
+/// The `w:cs` and `w:rtl` marks a paragraph style's chain gives its runs.
+fn script_marks_of(s: &Session, style: Option<&str>) -> (Option<bool>, Option<bool>) {
+    let mut chr = wordcraft_doc::CharProps::default();
+    if let Some(id) = style {
+        for st in s.doc.styles.chain(id) {
+            chr.overlay(&st.chr);
+        }
+    }
+    (chr.cs, chr.rtl)
+}
+
+/// Whether any character of a run's `text` is drawn with the Latin value of a toggle, by the rule
+/// the resolved formatting draws with: none in a run marked `w:cs` or `w:rtl`; otherwise every
+/// character that is not complex script, or all of them in a run marked not complex script. An
+/// empty run counts as Latin, as before.
+fn has_latin_text(text: &str, run: &wordcraft_doc::CharProps) -> bool {
+    if run.cs == Some(true) || run.rtl == Some(true) {
+        return false;
+    }
+    text.is_empty() || run.cs == Some(false) || text.chars().any(|c| !wordcraft_doc::bidi::is_complex_script(c))
+}
+
 /// Whether a run with these Latin and complex-script values of a toggle (bold or italic) shows
-/// it anywhere, as the resolved formatting draws it: a run marked `w:cs` or `w:rtl` draws all
-/// its text with the complex-script value, which borrows the Latin one unless the run is marked
-/// `w:cs`; other runs draw their Latin text with the Latin value.
-fn shown(latin: Option<bool>, complex: Option<bool>, run: &wordcraft_doc::CharProps) -> bool {
+/// it anywhere, as the resolved formatting draws it: the complex-script value, which borrows the
+/// Latin one unless the run is marked `w:cs`, draws its complex-script text (all of it in a run
+/// marked `w:cs` or `w:rtl`); the Latin value counts only when some character is drawn with it
+/// (`latin_text`, see [`has_latin_text`]).
+fn shown(latin: Option<bool>, complex: Option<bool>, run: &wordcraft_doc::CharProps, latin_text: bool) -> bool {
     let complex_shown = complex.or(latin.filter(|_| run.cs != Some(true))) == Some(true);
-    let all_complex = run.cs == Some(true) || run.rtl == Some(true);
-    complex_shown || (!all_complex && latin == Some(true))
+    complex_shown || (latin_text && latin == Some(true))
 }
 
 /// Paste `frag` at the selection. A copied table pasted with the caret in a table cell goes the way
