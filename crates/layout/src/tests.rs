@@ -244,6 +244,7 @@ mod numeral;
 mod ole_object_overflow;
 mod optional_hyphen_mark;
 mod overflow_punct;
+mod page_anchored_frames;
 mod page_border_display;
 mod page_border_offset;
 mod page_break_after_hanging_leading;

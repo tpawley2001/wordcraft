@@ -861,7 +861,7 @@ pub(crate) fn frame_table_float(fr: &wordcraft_doc::props::TextFrame) -> TableFl
     TableFloat { h_rel: f.h_rel, v_rel: f.v_rel, x: f.x, y: f.y, h_align: f.h_align, v_align: f.v_align, dist: [h, v, h, v], overlap: true }
 }
 
-fn frame_float(fr: &wordcraft_doc::props::TextFrame) -> Float {
+pub(crate) fn frame_float(fr: &wordcraft_doc::props::TextFrame) -> Float {
     let anchor = |a: &str, text: Anchor| match a {
         "page" => Anchor::Page,
         "margin" => Anchor::Margin,
