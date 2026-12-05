@@ -6847,6 +6847,70 @@ fn a_linked_text_box_shows_and_follows_its_link_from_inside() {
     assert!(s.sel.is_collapsed() && s.sel.focus == start, "the caret went to the bookmark: {:?}", s.sel);
 }
 
+/// #9146: Ctrl/⌘+Shift inside a linked text box does not follow the box's link on click, so it
+/// shows the text cursor over plain text inside the box while still showing the hand over inner
+/// text links (which Ctrl/⌘+Shift+click follows) and on plain Ctrl/⌘.
+#[test]
+fn ctrl_shift_inside_linked_text_box_shows_text_cursor() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("insert.textBox", json!({"text": "Plain inner"})).unwrap();
+    let bx = a.session.layout().find_object(0, |o| o.text_box.is_some()).expect("the box");
+    let box_story = StoryRef::Part(bx.text_box.expect("text box id"));
+    let end = Pos { off: bx.off + wordcraft_doc::para::OBJ.len_utf8(), ..bx.pos() };
+    a.run("select.range", json!({"anchor": bx.pos(), "focus": end})).unwrap();
+    a.run("insert.link", json!({"url": "https://example.com/box"})).unwrap();
+    a.run(
+        "select.range",
+        json!({"anchor": Pos::new(box_story, wordcraft_doc::Path::top(0), "Plain ".len()), "focus": Pos::new(box_story, wordcraft_doc::Path::top(0), "Plain inner".len())}),
+    )
+    .unwrap();
+    a.run("insert.link", json!({"url": "https://example.com/inner"})).unwrap();
+    a.session.sel = wordcraft_engine::Selection::caret(Pos::body(0, 0));
+
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 6);
+
+    let plain_caret = h.state_mut().session.layout().caret(&Pos::new(box_story, wordcraft_doc::Path::top(0), 2)).expect("plain text caret");
+    let over_plain =
+        page_to_screen(h.state_mut(), plain_caret.page, plain_caret.x, plain_caret.top + plain_caret.height / 2.0).expect("plain on screen");
+    let inner_caret =
+        h.state_mut().session.layout().caret(&Pos::new(box_story, wordcraft_doc::Path::top(0), "Plain in".len())).expect("inner link caret");
+    let over_inner =
+        page_to_screen(h.state_mut(), inner_caret.page, inner_caret.x, inner_caret.top + inner_caret.height / 2.0).expect("inner on screen");
+
+    // Where the I-beam is drawn (Windows, #1746) the system pointer over the page is hidden.
+    let text = if h.state().canvas.drawn_ibeam { egui::CursorIcon::None } else { egui::CursorIcon::Text };
+    let cursor_at = |h: &mut H, pos: Pos2, mods: egui::Modifiers| {
+        h.event(egui::Event::ModifiersChanged(mods));
+        h.event(egui::Event::PointerMoved(pos));
+        h.step();
+        h.output().platform_output.cursor_icon
+    };
+
+    assert_eq!(
+        cursor_at(&mut h, over_plain, egui::Modifiers::COMMAND),
+        egui::CursorIcon::PointingHand,
+        "Ctrl/Cmd over plain text inside linked text box shows hand"
+    );
+    assert_eq!(
+        cursor_at(&mut h, over_plain, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT),
+        text,
+        "Ctrl/Cmd+Shift over plain text inside linked text box shows text cursor"
+    );
+    assert_eq!(
+        cursor_at(&mut h, over_inner, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT),
+        egui::CursorIcon::PointingHand,
+        "Ctrl/Cmd+Shift over inner hyperlink still shows hand"
+    );
+}
+
 /// #4282: a click on a number (rather than its text) picks that list level, and a ruler drag
 /// then moves every item at the level — its definition too — and nothing else.
 #[test]

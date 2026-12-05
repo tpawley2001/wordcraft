@@ -1013,3 +1013,29 @@ fn secondary_viewport_syncs_touchpad_scroll_speed_without_control_input() {
     assert_eq!(touchpad, crate::scroll::ScrollSpeed::Fast);
     assert_eq!(wheel, crate::scroll::ScrollSpeed::Fast);
 }
+
+/// #9128: a desktop that keeps focus on the first window when New opens a second (GNOME on Wayland) sends the first
+/// no focus change when it is clicked again. The click still makes it the active window, so the command it fires
+/// (View › New Window) runs there and copies its document, not the blank one.
+#[test]
+fn a_click_in_a_window_that_kept_focus_runs_its_command_there() {
+    let ctx = backend();
+    let mut a = app("Typed");
+    focus(ViewportId::ROOT);
+    frames(&ctx, &mut a, 2);
+    let typed = a.session.document_id();
+    a.run("file.new", json!({})).unwrap();
+    frames(&ctx, &mut a, 2);
+    let blank = a.session.document_id();
+    assert_ne!(blank, typed);
+    assert_ne!(a.active_viewport(), ViewportId::ROOT, "New makes the blank window active while the desktop keeps focus on the first");
+
+    let at = egui::pos2(100.0, 100.0);
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    EVENTS.with(|e| e.borrow_mut().entry(ViewportId::ROOT).or_default().extend([egui::Event::PointerMoved(at), press(true), press(false)]));
+    frame(&ctx, &mut a);
+    a.run("view.newWindow", json!({})).unwrap();
+    frames(&ctx, &mut a, 2);
+    assert_eq!(a.window_count(), 3);
+    assert_eq!(text(&a), "Typed", "the new window shows the clicked window's document");
+}

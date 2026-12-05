@@ -838,8 +838,14 @@ fn skip_equation_or_outline(app: &mut WordApp, pointer: &PagePointer<'_>) -> boo
 /// Whether Ctrl/⌘ is held with the pointer over a link on the page (`p`, screen point), where
 /// Word shows the pointing hand since a click there follows the link (#8975).
 pub(super) fn ctrl_over_link(app: &WordApp, ui: &Ui, layout: &DocLayout, rects: &[Rect], bands: &[(f32, f32)], scale: f32, p: Pos2) -> bool {
-    if !ui.input(|i| i.modifiers.command) {
+    let mods = ui.input(|i| i.modifiers);
+    if !mods.command {
         return false;
+    }
+    // A linked text box's own link follows on Ctrl/⌘+click inside it, but not with Shift held
+    // (#9146); a text link inside it follows either way.
+    if !mods.shift && crate::objects::link_at(app, layout, rects, scale, p).is_some() {
+        return true;
     }
     let Some((page, x, y)) = page_at(rects, bands, layout, scale, p) else { return false };
     let story = pointer_story(app, layout, page, x, y, app.session.sel.focus.story);
