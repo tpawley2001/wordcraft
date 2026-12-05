@@ -713,9 +713,13 @@ impl Exporter<'_> {
         p.text_without(&dropped)
     }
 
-    /// The structure entry for a paragraph (created on first sight, in reading order).
+    /// The structure entry for a paragraph on this page (created on first sight, in reading order).
+    /// A paragraph's continuation on a later page gets an entry of its own, so the previous
+    /// page's footer links and this page's header links are read before the continued text.
     fn entry(&mut self, story: StoryRef, path: &DocPath, pl: &wordcraft_layout::para::ParaLayout) -> usize {
-        if let Some(i) = self.tag_index.get(&(story, path.clone())) {
+        if let Some(i) = self.tag_index.get(&(story, path.clone()))
+            && self.tags.get(*i).is_some_and(|e| e.read.0 == self.read.0)
+        {
             return *i;
         }
         // The outline level as layout resolved it (a table style's paragraph formatting included),
