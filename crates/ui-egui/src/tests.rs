@@ -3463,6 +3463,26 @@ fn the_close_prompt_opens_on_the_visible_part_of_the_window() {
     assert!(primary.contains_rect(after) && after.left() < 1.0, "{after:?}");
 }
 
+/// A direct programmatic `ui.quit` never opens the Save prompt either: it refuses unsaved
+/// work unless `force` is true (#8793).
+#[test]
+fn a_direct_quit_keeps_unsaved_changes_unless_forced() {
+    let mut a = typed();
+    for params in [json!({}), json!({"force": "yes"}), json!({"force": 1})] {
+        let e = a.execute("ui.quit", params.clone()).unwrap_err();
+        assert!(e.contains("unsaved") && e.contains("force"), "{params}: {e}");
+        assert!(a.has_document() && !a.quit_requested && prompt(&a).is_none(), "{params}");
+    }
+    let r = a.execute("ui.quit", json!({"force": true})).unwrap();
+    assert_eq!(r, json!({"quit": true}));
+    assert!(a.quit_requested && prompt(&a).is_none());
+
+    let mut clean = app();
+    let r = clean.execute("ui.quit", json!({})).unwrap();
+    assert_eq!(r, json!({"quit": true}));
+    assert!(clean.quit_requested);
+}
+
 /// The window's close button quit at once; now it asks (the host cancels the close on false).
 #[test]
 fn window_close_asks_first() {
@@ -6021,6 +6041,47 @@ fn programmatic_quit_keeps_unsaved_work() {
     let r = send(&mut clean, json!({}));
     assert_eq!(r["ok"], json!(true), "{r}");
     assert!(clean.quit_requested);
+}
+
+/// `ui.quit` as a control method or through `engine.execute` keeps unsaved work unless `force` is the boolean true,
+/// for the active document and for one in the background, and never opens the Save prompt (#8793).
+#[test]
+fn programmatic_close_guard_covers_every_form_upstream() {
+    let ctx = egui::Context::default();
+    let send = |a: &mut WordApp, method: &str, params: Value| match control::handle(a, &ctx, &ControlRequest::new(method, params).0) {
+        control::Outcome::Done(v) => v,
+        _ => json!({"ok": false, "error": "not a reply"}),
+    };
+    let forces: [(Option<Value>, bool); 4] = [(None, false), (Some(json!("yes")), false), (Some(json!(1)), false), (Some(json!(true)), true)];
+    for form in ["ui.quit", "engine.execute:ui.quit"] {
+        for background in [false, true] {
+            for (force, accepted) in &forces {
+                let mut a = typed();
+                let first = a.session.document_id();
+                if background {
+                    a.run("file.new", json!({})).unwrap();
+                    assert_ne!(a.session.document_id(), first);
+                }
+                let mut params = serde_json::Map::new();
+                if let Some(f) = force {
+                    params.insert("force".into(), f.clone());
+                }
+                let (method, params) = match form {
+                    "ui.quit" => ("ui.quit", Value::Object(params)),
+                    _ => ("engine.execute", json!({"command": "ui.quit", "params": Value::Object(params)})),
+                };
+                let r = send(&mut a, method, params.clone());
+                let what = format!("{form} background={background} {params}: {r}");
+                assert_eq!(r["ok"], json!(*accepted), "{what}");
+                if *accepted {
+                    assert!(a.quit_requested, "{what}");
+                } else {
+                    assert!(!a.quit_requested && a.session.is_open(first), "{what}");
+                    assert!(prompt(&a).is_none(), "{what}");
+                }
+            }
+        }
+    }
 }
 
 /// Unsaved work in a document that isn't the active one is work a quit would lose too.
@@ -9899,4 +9960,70 @@ fn nav_pane_tabs_switch_on_click() {
         h.run();
         assert_eq!(h.state().ui.nav_tab, key);
     }
+}
+
+/// Quit with a table title still typed in the focused Alt Text field: the root window's close (the built-in Quit)
+/// commits the draft and asks Save Changes; `ui.quit` (the app menu's Quit, ⌘Q, the Dock) must do the same (#8790),
+/// and asks only once: Don't Save quits.
+#[test]
+fn quit_commits_the_focused_fields_draft_before_asking() {
+    use egui::accesskit::Role;
+    fn caption(a: &WordApp) -> Option<String> {
+        let focus = &a.session.sel.focus;
+        let (path, _, _) = focus.path.cell()?;
+        a.session.doc.table(focus.story, &path)?.props.caption.clone()
+    }
+    fn typed_title() -> egui_kittest::Harness<'static, WordApp> {
+        let mut a = app();
+        a.run("insert.table", json!({"rows": 1, "cols": 1})).unwrap();
+        a.session.dirty = false;
+        a.session.view.alt_text_pane = true;
+        let mut h = harness(a);
+        h.run_steps(6);
+        h.get_by_role_and_label(Role::TextInput, "Title:").click();
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::TextInput, "Title:").type_text("Prices");
+        h.run_steps(2);
+        assert!(!h.state().session.dirty && caption(h.state()).is_none(), "the title is still a draft in the focused field");
+        h
+    }
+    /// The root window's close as this branch's host handles it: the focused field gives up its focus, which commits
+    /// its typed text, and the host asks `close_requested` (apps/wordcraft's `update`).
+    fn host_close(h: &mut egui_kittest::Harness<'static, WordApp>) {
+        h.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        h.run_steps(2);
+        let _ = h.state_mut().close_requested();
+        h.run_steps(2);
+    }
+
+    // The root window's close, as the built-in Quit sent it.
+    let mut h = typed_title();
+    host_close(&mut h);
+    let a = h.state();
+    assert_eq!(prompt(a), Some("saveChanges"), "root close asks about the committed title");
+
+    // The app menu's Quit (⌘Q), then the close the host sends once `quit_requested` is set.
+    let mut h = typed_title();
+    h.state_mut().run("ui.quit", json!({})).unwrap();
+    h.run_steps(2);
+    host_close(&mut h);
+    let a = h.state();
+    assert!(
+        prompt(a) == Some("saveChanges") && !a.quit_requested,
+        "ui.quit lost the typed title: caption={:?} dirty={} quit_requested={}",
+        caption(a),
+        a.session.dirty,
+        a.quit_requested
+    );
+    assert_eq!(caption(a).as_deref(), Some("Prices"), "the prompt is about the committed title");
+
+    // Don't Save answers the quit: it is not asked again, though the last document stays open and modified.
+    h.state_mut().run("ui.saveChanges", json!({"answer": "dontSave"})).unwrap();
+    assert!(h.state().quit_requested, "Don't Save quits");
+    host_close(&mut h);
+    assert!(h.state().quit_requested && prompt(h.state()).is_none(), "the answered quit is not asked about again");
 }

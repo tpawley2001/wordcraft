@@ -101,6 +101,7 @@ let apps move windows, so there Arrange All and Side by Side only resize.
 | `ui.parity` | — | feature-catalog parity |
 | `ui.resize` | `width`, `height` | asks for that window content size in points; sizes that aren't positive and finite are refused, the rest are clamped to the app's minimum (600 × 480, #5886) and to the largest surface the GPU can draw (at most 16384; that limit wins over the minimum), and the reply's `width` and `height` are the size asked for |
 | `ui.focus` / `app.quit` | | window control |
+| `ui.quit` | `force?` | quits through `engine.execute` or as a control method, with the same unsaved-work guard as `app.quit` (see [Closing the document](#closing-the-document)) |
 
 Any other method name is treated as a command id: `{"method": "format.bold"}` works.
 
@@ -211,9 +212,10 @@ a file, a save the browser's picker hasn't finished, or a comment still being ty
 `force`. The refusal and the Save Changes prompt ask about the same work, so they cannot
 disagree (#3274).
 
-`app.quit` closes every open document, so it is refused while any of them has unsaved changes:
-the app keeps running and the work stays. Save first, or pass `{"force": true}` to discard the
-changes and quit. Only a boolean `true` counts as `force`.
+`app.quit` (and `ui.quit` through `engine.execute` or as a control method) closes every open
+document, so it is refused while any of them has unsaved changes: the app keeps running and the
+work stays. Save first, or pass `{"force": true}` to discard the changes and quit. Only a
+boolean `true` counts as `force`.
 
 ### Native printing
 

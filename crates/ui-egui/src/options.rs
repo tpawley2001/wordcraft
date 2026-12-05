@@ -677,7 +677,8 @@ fn save(app: &mut WordApp, ui: &mut Ui) {
     ui.add_space(4.0);
     // The browser can't write to the user's files, so AutoSave can't be turned on there (#176).
     let browser = app.autosave_block() == Some(crate::AutoSaveBlock::Browser);
-    let mut autosave = app.autosave && !browser;
+    // The active document's own AutoSave opt-out shows as unticked (#8795).
+    let mut autosave = app.autosave && !browser && app.autosave_choice != Some(false);
     let r = ui
         .add_enabled_ui(!browser, |ui| ui.checkbox(&mut autosave, crate::brand::named(tl!("AutoSave documents you have saved in WordCraft"))))
         .inner;
@@ -686,8 +687,9 @@ fn save(app: &mut WordApp, ui: &mut Ui) {
     } else if r.changed() {
         app.autosave = autosave;
         app.session.autosave = autosave;
-        // The Options row explicitly enables AutoSave for the active saved document.
-        if autosave && app.saved_here() {
+        // The Options row clears any document opt-out so ticking it re-enables saved documents
+        // without authorizing an opened-only file (#8795).
+        if autosave {
             app.autosave_choice = None;
         }
     }
