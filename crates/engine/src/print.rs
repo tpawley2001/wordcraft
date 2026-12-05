@@ -748,6 +748,9 @@ impl Session {
             },
             ..Default::default()
         };
+        // A pinned or clock creation date where the document has none it can use (see `pdf_document`).
+        let doc = crate::io_ext::pdf_document(doc);
+        let doc = &*doc;
         let bytes = match self.properties_appendix(v, report.is_some())? {
             Some((adoc, alay)) => wordcraft_pdf::export_layout_with_appendix(doc, &lay, (&adoc, &alay), &opts),
             None => wordcraft_pdf::export_layout(doc, &lay, &opts),

@@ -12,5 +12,6 @@ mod mcp_roots;
 mod non_utf8_args;
 mod pdf_repro;
 mod picture_then_typing;
+mod reproducible_pdf;
 mod strict;
 mod text_tracked;
