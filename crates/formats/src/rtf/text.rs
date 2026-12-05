@@ -25,7 +25,7 @@ impl Reader {
             self.keep_font_family(&name);
             let listed = &mut self.doc_set.listed_fonts;
             if listed.len() < MAX_FAMILY_FONTS && !listed.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
-                listed.push(name.clone());
+                listed.push(name.to_string());
             }
             self.fonts.insert(self.font_cur, name);
             if let Some(cp) = self.font_cp_cur.take() {
