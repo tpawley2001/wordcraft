@@ -472,6 +472,14 @@ impl Counters {
         self.labels.retain(|(a, _), _| *a != abstract_id);
     }
 
+    /// The values counted so far for `num`, including implicitly counted ancestors and zero starts.
+    /// An unstarted level has no value even when its definition has a default start.
+    pub fn counted_values_indexed(&self, numbering: &NumberingIndex<'_>, num: u32) -> [Option<u32>; 9] {
+        let Some(abs) = numbering.abstract_of(num) else { return [None; 9] };
+        let (Some(values), Some(flags)) = (self.state.get(&abs.id), self.flags.get(&abs.id)) else { return [None; 9] };
+        std::array::from_fn(|level| flags[level].started.then_some(values[level]))
+    }
+
     fn next_label_from(&mut self, n: &Num, abs: &AbstractNum, level: u8) -> Option<(String, Level)> {
         let num = n.id;
         let lv = (level as usize).min(8);
@@ -531,8 +539,9 @@ impl Counters {
         let started = *fl;
         let numeric = def.format != NumFormat::Bullet;
         // A bullet level's placeholders show the other levels' numbers, as in Word ("%1" of a
-        // bullet under item 12 reads "12"); a plain bullet keeps its character as it is.
-        let expands = numeric || !template_levels(&def.text).is_empty();
+        // bullet under item 12 reads "12"); a plain bullet keeps its character as it is. Any
+        // `%` and digit counts, `%0` too: it leaves the label empty, as in Word.
+        let expands = numeric || has_placeholder(&def.text);
         let label = if expands { render_label(level_def, &def, &vals, &started) } else { def.text.clone() };
         // A "none" level shows its literal text, but has no number of its own for a reference to
         // show (#4985): it is kept as one that shows none.
@@ -580,16 +589,31 @@ impl Counters {
     }
 }
 
+/// Whether a level text has `%` before a digit (`%0` included), so it is not shown as it is.
+fn has_placeholder(text: &str) -> bool {
+    let mut chars = text.chars().take(MAX_LEVEL_TEXT).peekable();
+    while let Some(c) = chars.next() {
+        if c == '%' && chars.peek().is_some_and(char::is_ascii_digit) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The zero-based level a placeholder digit names (`1` → 0); `0` names none.
+fn placeholder_level(digit: char) -> Option<usize> {
+    digit.to_digit(10).filter(|d| (1..=9).contains(d)).map(|d| (d - 1) as usize)
+}
+
 /// The zero-based levels a label template shows (`"%1.%2"` → `[0, 1]`, `"(%3)"` → `[2]`).
 pub fn template_levels(text: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let mut chars = text.chars().take(MAX_LEVEL_TEXT).peekable();
     while let Some(c) = chars.next() {
         if c == '%'
-            && let Some(d) = chars.peek().and_then(|d| d.to_digit(10))
+            && let Some(k) = chars.peek().copied().and_then(placeholder_level)
         {
             chars.next();
-            let k = (d as usize).saturating_sub(1).min(8);
             if !out.contains(&k) {
                 out.push(k);
             }
@@ -991,6 +1015,28 @@ mod tests {
         assert_eq!(n.level(r, 0), Some(&own));
         let mut c = Counters::default();
         assert_eq!(c.next_label(&n, r, 0).unwrap().0, "Part V");
+    }
+
+    #[test]
+    fn template_levels_skip_percent_zero() {
+        assert_eq!(template_levels("%0 %2. %9 %2"), [1, 8]);
+    }
+
+    #[test]
+    fn a_counted_zero_ancestor_replaces_the_unstarted_fallback() {
+        let mut numbering = Numbering::default();
+        let num = numbering.add_list(ListKind::Numbered);
+        numbering.abstracts[0].levels[0].start = 7;
+        numbering.abstracts[0].levels[1] = Level { text: "%1.%2.".into(), ..Default::default() };
+        numbering.nums[0].start_overrides = vec![(0, 0)];
+        let index = NumberingIndex::new(&numbering);
+        let mut counters = Counters::default();
+
+        assert_eq!(counters.counted_values_indexed(&index, num)[0], None);
+        assert_eq!(counters.current_label(&numbering, num, 1).as_deref(), Some("7.1."));
+        let (label, _) = counters.next_label_indexed(&index, num, 1).unwrap();
+        assert_eq!(label, "0.1.");
+        assert_eq!(counters.counted_values_indexed(&index, num)[0], Some(0));
     }
 
     #[test]
