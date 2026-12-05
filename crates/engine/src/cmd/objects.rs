@@ -29,7 +29,7 @@ pub use arrange::{drop_anchor, moves_with_text};
 pub(crate) use group::Ungrouped;
 #[cfg(test)]
 use group::ungroup;
-pub use picture::{OriginalSize, PictureLook, cropped_original_size, fit_size, original_size};
+pub use picture::{OriginalSize, PictureLook, cropped_original_size, fit_size, has_picture_format_target, original_size};
 #[cfg(test)]
 use picture::{clear_background, grown, picture_style};
 pub use position::position_state;

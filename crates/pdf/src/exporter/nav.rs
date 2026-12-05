@@ -1,4 +1,5 @@
 use wordcraft_doc::numbering::LevelSuffix;
+use wordcraft_doc::section::NumFormat;
 
 use super::{
     Annotation, ClKind, DocPath, Exporter, Fit, HashMap, LineEnd, LinkAnnotation, LinkArea, Outline, OutlineNode, Placed, Point, StoryRef, Target,
@@ -110,14 +111,14 @@ impl Exporter<'_> {
                     continue;
                 }
                 // A numbered heading's bookmark starts with its list label, as Word's PDF export
-                // writes it: the label, one space for a tab or space suffix, then the text.
-                let full = match para.label.as_ref().filter(|l| l.picture.is_none() && !l.text.trim().is_empty()) {
+                // writes it: the label, one space for a tab or space suffix, then the text. Layout
+                // already counted the label in document order, including headings on omitted pages;
+                // a bullet (or a level with no number) is not part of the bookmark.
+                let level_of = p.props.numbering.or(para.rp.numbering).and_then(|n| self.doc.numbering.level(n.num, n.level.min(8)));
+                let numbered = level_of.is_some_and(|lv| !matches!(lv.format, NumFormat::Bullet | NumFormat::None));
+                let full = match para.label.as_ref().filter(|l| numbered && l.picture.is_none() && !l.text.trim().is_empty()) {
                     Some(label) => {
-                        let joined = para
-                            .rp
-                            .numbering
-                            .and_then(|n| self.doc.numbering.level(n.num, n.level))
-                            .is_some_and(|lv| lv.suffix == LevelSuffix::Nothing);
+                        let joined = level_of.is_some_and(|lv| lv.suffix == LevelSuffix::Nothing);
                         format!("{}{}{text}", label.text, if joined { "" } else { " " })
                     }
                     None => text,

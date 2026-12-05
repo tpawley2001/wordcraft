@@ -2647,3 +2647,56 @@ fn picture_commands_are_on_when_a_shape_was_clicked_first() {
         assert_eq!(shape(&s), before, "the shape is not touched");
     }
 }
+
+#[test]
+fn picture_border_uses_picked_pictures_even_when_a_shape_is_primary() {
+    for (picked, expected) in
+        [(&[2, 0][..], [true, false]), (&[2, 0, 1][..], [true, true]), (&[0, 2, 1][..], [true, true]), (&[2][..], [false, false])]
+    {
+        let mut s = Session::new(wordcraft_doc::Document::new());
+        for w in [20, 24] {
+            let data = super::super::insert::base64_encode(&png(w, 10));
+            s.run("insert.picture", &json!({"data": data})).unwrap();
+        }
+        s.run("caret.docEnd", &json!({})).unwrap();
+        s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
+        s.run("caret.docStart", &json!({})).unwrap();
+        for index in picked {
+            s.run("select.addObject", &json!({"index": index})).unwrap();
+        }
+        let selection = s.sel.clone();
+        let extras = s.also_selected.clone();
+        let undo = s.undo_depth();
+        let shape = |s: &Session| {
+            let (_, object) = all_objects(s).into_iter().find(|(_, o)| matches!(o, InlineObject::Shape { .. })).unwrap();
+            serde_json::to_value(object).unwrap()
+        };
+        let shape_before = shape(&s);
+        let borders = |s: &Session| {
+            all_objects(s)
+                .into_iter()
+                .filter_map(|(_, o)| match o {
+                    InlineObject::Image { media, .. } => Some(s.picture_looks.get(&media).is_some_and(|l| l.border.is_some())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let result = s.run("picture.border", &json!({"width": 3}));
+        if expected == [false, false] {
+            assert!(result.is_err(), "a shape alone cannot take a picture border");
+            assert_eq!(s.undo_depth(), undo);
+        } else {
+            result.unwrap();
+            assert_eq!(s.undo_depth(), undo + 1);
+        }
+        assert_eq!(s.sel, selection);
+        assert_eq!(s.also_selected, extras);
+        assert_eq!(shape(&s), shape_before);
+        assert_eq!(borders(&s), expected);
+        if expected != [false, false] {
+            s.run("edit.undo", &json!({})).unwrap();
+            assert_eq!(borders(&s), [false, false]);
+            assert_eq!(shape(&s), shape_before);
+        }
+    }
+}

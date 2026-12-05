@@ -330,6 +330,36 @@ mod tests {
         assert!(h.state().controls.popup_open(), "the list is open");
     }
 
+    /// Closing the list by Escape gives the keyboard back to the page, even when a ribbon field
+    /// had it before the list opened; the list button leaves the caret in place.
+    #[test]
+    fn closing_the_list_returns_focus_to_the_page_from_a_ribbon_field() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = dropdown_harness();
+        h.get_by_label("Font Size").click();
+        for _ in 0..3 {
+            h.step();
+        }
+        assert!(!h.state().canvas.focused, "the ribbon field has the keyboard");
+        let caret = h.state().session.sel.focus.clone();
+        let at = h.state().controls.button.as_ref().expect("the list button is shown").0.center();
+        h.event(Event::PointerMoved(at));
+        h.event(press(at));
+        h.step();
+        h.event(release(at));
+        for _ in 0..3 {
+            h.step();
+        }
+        assert!(h.state().controls.popup_open(), "the list is open");
+        assert_eq!(h.state().session.sel.focus, caret, "the list button leaves the caret in place");
+        h.key_press(egui::Key::Escape);
+        for _ in 0..2 {
+            h.step();
+        }
+        assert!(!h.state().controls.popup_open(), "Escape closes the list");
+        assert!(h.state().canvas.focused, "the page has the keyboard again");
+    }
+
     /// A table tool owns the pointer: a press over the list button starts a stroke.
     #[test]
     fn the_draw_table_tool_starts_a_stroke_over_the_list_button() {

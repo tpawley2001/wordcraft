@@ -2279,7 +2279,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                     pos2(pr.min.x + (ex + x0) * s, pr.min.y + (base - up) * s),
                     pos2(pr.min.x + (ex + x1) * s, pr.min.y + (base + down) * s),
                 );
-                painter.rect_filled(arg.expand(1.0), 0.0, Color32::from_black_alpha(26));
+                painter.rect_filled(arg.expand(1.0), 0.0, t.selection);
             }
             paint_math_selection(&painter, &t, *pr, &bx, s, &frame, selection.as_ref());
             painter.rect_filled(frame.strip, 0.0, t.equation_box.gamma_multiply(0.35));

@@ -1848,6 +1848,34 @@ fn a_size_typed_in_the_font_size_box_formats_the_selection() {
     assert_eq!(st.get("size").and_then(Value::as_f64), Some(15.0));
 }
 
+/// #9158: a shape clicked first with a picture added shows Picture Format beside Shape Format,
+/// offering the commands that format every selected picture (Picture Border works) but not the
+/// one-picture ones (Change Picture, Crop).
+#[test]
+fn picture_format_offers_multi_picture_commands_for_a_shape_first_selection() {
+    use egui_kittest::kittest::{By, NodeT, Queryable};
+    let mut app = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    app.run("insert.picture", json!({"data": png_data()})).unwrap();
+    app.run("caret.docEnd", json!({})).unwrap();
+    app.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+    app.run("caret.docStart", json!({})).unwrap();
+    app.run("select.addObject", json!({"index": 1})).unwrap();
+    assert!(!contextual_tabs(&app.session).contains(&"Picture Format"));
+    app.run("select.addObject", json!({"index": 0})).unwrap();
+    let tabs = contextual_tabs(&app.session);
+    assert!(tabs.contains(&"Picture Format") && tabs.contains(&"Shape Format"), "{tabs:?}");
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(2000.0, 700.0))
+        .build_ui_state(|ui, app: &mut crate::WordApp| super::picture::picture_format(app, ui), app);
+    h.run();
+    assert!(!h.get(By::new().label("Picture border")).accesskit_node().is_disabled());
+    assert!(h.query(By::new().label_contains("Change")).is_none());
+    assert!(h.query(By::new().label_contains("Crop")).is_none());
+    h.get(By::new().label("Picture border")).click();
+    h.run_steps(2);
+    assert!(h.query(By::new().label_contains("Thin")).is_some(), "the Picture Border menu can be opened");
+}
+
 /// #9233: Enter in the Font Size or Font box applies the value and hands the keyboard back to the
 /// page, as in Word: the wheel then scrolls the page rather than changing the size, and typing goes
 /// into the document. Escape in either box hands the keyboard back without applying.

@@ -6,6 +6,7 @@ use super::{Target, Ui, WordApp, group, json, menu_button, small};
 /// Draws the Picture Format tab's Adjust, Picture Styles, Accessibility (Alt Text), Arrange and
 /// Size groups.
 pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
+    let primary_picture = super::has_picture_selected(&app.session);
     group(ui, "Adjust", None, app, |ui, app| {
         menu_button(
             ui,
@@ -81,7 +82,9 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             },
         );
         stack(ui, |ui| {
-            small(ui, app, "picture", Some("Change"), "Change Picture", crate::widgets::ButtonAction::new("ui.changePicture", json!({}), false));
+            if primary_picture {
+                small(ui, app, "picture", Some("Change"), "Change Picture", crate::widgets::ButtonAction::new("ui.changePicture", json!({}), false));
+            }
             small(ui, app, "picture", Some("Reset"), "Reset Picture", crate::widgets::ButtonAction::new("picture.reset", json!({}), false));
         });
     });
@@ -119,6 +122,11 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             },
         );
     });
+    if !primary_picture {
+        // A shape clicked first with pictures added: the shape has its own Shape Format tab, and
+        // only the commands that format every selected picture are offered here.
+        return;
+    }
     alt_text_group(ui, app);
     group(ui, "Arrange", None, app, |ui, app| {
         position_menu(ui, app);

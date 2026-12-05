@@ -94,3 +94,37 @@ fn resolving_a_selected_last_paragraph_puts_the_caret_before_it() {
         assert_eq!(s.doc.plain_text(StoryRef::Body), "A\nKeep thisZ", "{cmd}");
     }
 }
+
+/// Upstream's version of the test above, with a deleted paragraph earlier in the document too:
+/// the caret stays at the end of the kept paragraph after that one is removed (#8913). The
+/// deleted-paragraph halves track the paragraphs directly, as `deleted_last` does.
+#[test]
+fn resolving_a_selected_terminal_paragraph_puts_the_caret_before_it() {
+    let keep = "A\nKeep this";
+    // Both endpoints of the removed paragraph go to the preceding paragraph's end (#8500),
+    // even if removing another paragraph subsequently shifts that paragraph up (#8913).
+    for (changed, last) in [("A\nKeep this\nNEW", 2), ("A\nEarlier\nKeep this\nNEW", 3)] {
+        for (orig, revised, cmd) in [(keep, changed, "review.rejectAll"), (changed, keep, "review.acceptAll")] {
+            let mut s = Session::new(Document::from_text(orig));
+            if cmd == "review.acceptAll" {
+                // This branch's Compare never deletes the body's last paragraph mark (see
+                // `deleted_last`): the paragraphs Compare would delete are tracked directly.
+                s.doc.revisions.push(wordcraft_doc::Revision::new(RevisionKind::Delete, s.author.clone(), ""));
+                for i in (1..last).filter(|i| *i != last - 1).chain([last]) {
+                    let p = s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(i)).unwrap();
+                    let len = p.len();
+                    p.format(0, len, &|c| c.del = Some(0)).unwrap();
+                    p.mark.del = Some(0);
+                }
+            } else {
+                s.run("review.compare", &json!({"text": revised})).unwrap();
+            }
+            s.run("select.range", &json!({"anchor": Pos::body(last, 0), "focus": Pos::body(last, 3)})).unwrap();
+            s.run(cmd, &json!({})).unwrap();
+            assert_eq!(s.doc.plain_text(StoryRef::Body), keep, "{cmd}, last block {last}");
+            assert_eq!(s.sel, Selection::caret(Pos::body(1, "Keep this".len())), "{cmd}, last block {last}");
+            s.run("text.insert", &json!({"text": "Z"})).unwrap();
+            assert_eq!(s.doc.plain_text(StoryRef::Body), "A\nKeep thisZ", "{cmd}, last block {last}");
+        }
+    }
+}
