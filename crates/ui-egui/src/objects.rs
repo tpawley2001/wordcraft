@@ -1236,12 +1236,7 @@ pub fn cursor(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at:
             egui::CursorIcon::PointingHand
         } else if g == Grab::Move && !fixed(app, &o) && in_member_text(&o) {
             egui::CursorIcon::Text
-        } else if g == Grab::Move
-            && !fixed(app, &o)
-            && !size_only(app, &o)
-            && mods.command
-            && selected(app).is_some_and(|(pos, _)| pos == o.pos())
-        {
+        } else if g == Grab::Move && !fixed(app, &o) && !size_only(app, &o) && mods.command && selected(app).is_some_and(|(pos, _)| pos == o.pos()) {
             // Ctrl/⌘ over the selected object: a drag from here copies it.
             egui::CursorIcon::Copy
         } else {
