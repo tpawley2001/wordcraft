@@ -31,6 +31,32 @@ pub(super) fn body_field(app: &WordApp, name: &str) -> Option<FieldCode> {
     })
 }
 
+/// The tab leader the document's index entries use, as the dialog names it, so OK without edits
+/// keeps it; "dot" when no entry has a tab stop.
+fn index_leader(app: &WordApp) -> &'static str {
+    use wordcraft_doc::props::TabLeader;
+    let doc = &app.session.doc;
+    // As `read`: an inline INDEX field first, else a range one.
+    let holds = |range: bool| {
+        doc.body.iter().position(|b| {
+            b.as_para().is_some_and(|p| {
+                p.objects.iter().any(|o| match o {
+                    wordcraft_doc::InlineObject::Field { instr, .. } if !range => FieldCode::parse(instr).name == "INDEX",
+                    wordcraft_doc::InlineObject::FieldStart { instr, .. } if range => FieldCode::parse(instr).name == "INDEX",
+                    _ => false,
+                })
+            })
+        })
+    };
+    let at = holds(false).or_else(|| holds(true));
+    match at.and_then(|i| wordcraft_engine::cmd::index::entry_leader(doc, i)) {
+        Some(TabLeader::Hyphen) => "hyphen",
+        Some(TabLeader::Underscore) => "underscore",
+        Some(TabLeader::None) => "none",
+        _ => "dot",
+    }
+}
+
 impl IndexForm {
     /// The index in the document, or Word's defaults for a new one (two columns).
     pub fn read(app: &WordApp) -> IndexForm {
@@ -45,10 +71,10 @@ impl IndexForm {
         });
         match index {
             Some(f) => IndexForm {
+                leader: index_leader(app).into(),
                 kind: if f.has('r') { "runIn" } else { "indented" }.into(),
                 columns: f.arg('c').and_then(|c| c.trim().parse().ok()).unwrap_or(1).clamp(1, 4),
                 right_align: f.arg('e').is_some_and(|e| e.contains('\t')),
-                leader: "dot".into(),
                 headings: f.has('h'),
                 format: "template".into(),
             },

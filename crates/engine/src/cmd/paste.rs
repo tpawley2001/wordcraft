@@ -570,7 +570,7 @@ fn srcset_urls(srcset: &str) -> impl Iterator<Item = &str> {
             if rest.is_empty() {
                 return None;
             }
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            let end = rest.find(|c: char| c.is_ascii_whitespace()).unwrap_or(rest.len());
             let (raw, tail) = rest.split_at(end);
             let url = raw.trim_end_matches(',');
             rest = tail;
@@ -1084,5 +1084,23 @@ mod link_tests {
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(s.doc.plain_text(StoryRef::Body), before.plain_text(StoryRef::Body));
         assert!(s.doc.bookmarks().is_empty() && s.doc.field_ranges(StoryRef::Body).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod srcset_tests {
+    use super::single_image_offer;
+
+    /// #8940, #8941: `srcset` candidates end at ASCII white space only, as HTML's srcset parsing
+    /// has it; a no-break space belongs to the address.
+    #[test]
+    fn srcset_addresses_split_only_at_ascii_white_space() {
+        let html = r#"<img src="a.png" srcset="small.png 1x, large.png 2x, huge.png 600w">"#;
+        assert!(single_image_offer(html, Some("large.png")));
+        assert!(single_image_offer(html, Some("huge.png")));
+        assert!(!single_image_offer(html, Some("600w")), "a descriptor is not an address");
+        let html = "<img src=\"a.png\" srcset=\"x\u{a0}y.png 1x\">";
+        assert!(single_image_offer(html, Some("x\u{a0}y.png")));
+        assert!(!single_image_offer(html, Some("x")), "a no-break space does not end the address");
     }
 }

@@ -430,15 +430,24 @@ pub fn rebuild(s: &mut Session, i: usize, leader: Option<TabLeader>) -> Result<(
     rebuild_from(s, i, leader, instr)
 }
 
+/// The tab leader of the index whose field is in body block `i`: the last tab stop of the first
+/// entry paragraph after it that has tab stops, or `None` when no entry has one.
+pub fn entry_leader(doc: &wordcraft_doc::Document, i: usize) -> Option<TabLeader> {
+    doc.body
+        .iter()
+        .skip(i + 1)
+        .map_while(|b| b.as_para().filter(|p| p.props.style.as_deref() == Some(ENTRY_STYLE)))
+        .find_map(|p| p.props.tabs.as_ref().and_then(|t| t.last()).map(|t| t.leader))
+}
+
 /// [`rebuild`] the index at body block `i` from field code `instr` (that of the index field in
 /// it, when the paragraph holds more than one).
 pub fn rebuild_from(s: &mut Session, i: usize, leader: Option<TabLeader>, instr: String) -> Result<(), CmdError> {
     let f = FieldCode::parse(&instr);
     // Old entries go; keep their leader and the section their columns had.
-    let mut old_leader = None;
+    let old_leader = entry_leader(&s.doc, i);
     let mut old_sect = None;
     while let Some(p) = s.doc.body.get(i + 1).and_then(|b| b.as_para()).filter(|p| p.props.style.as_deref() == Some(ENTRY_STYLE)) {
-        old_leader = old_leader.or_else(|| p.props.tabs.as_ref().and_then(|t| t.last()).map(|t| t.leader));
         if p.section.is_some() {
             old_sect = p.section.clone();
         }
