@@ -1358,10 +1358,14 @@ impl<'a> Flow<'a> {
     /// balancing pass then runs onto another page and the columns are tried taller. The room
     /// counts the space after the paragraph as placement leaves it (merged with the next one's
     /// space before, or dropped by contextual or list spacing), under the same compatibility rule
-    /// as `keep_together`, and a row beside a floating object stays whole.
+    /// as `keep_together`, and a row beside a floating object stays whole. Nothing moves in the
+    /// full-height pass that is the balancing's fallback, nor when the paragraph's tail and the
+    /// next paragraph's start could not fit a full column.
     fn kept_tail_end(&self, ctx: &mut Ctx, pb: &PageBuilder, rooms: Rooms, fit: &Fit) -> usize {
         let (rp, n, l0) = (&self.pl.rp, self.n(), self.l0);
-        let balancing = !pb.relaxed && pb.balance.is_some_and(|(page, _)| page + 1 == pb.pages.len());
+        // Not in the full-height fallback pass, which must keep the original layout.
+        let column = pb.uncapped_bottom() - pb.top;
+        let balancing = !pb.relaxed && pb.balance.is_some_and(|(page, h)| page + 1 == pb.pages.len() && h + 0.01 < column);
         if l0 == 0 || fit.l1 < n || fit.forced.is_some() || !rp.keep_next || !balancing || pb.web {
             return fit.l1;
         }
@@ -1382,7 +1386,8 @@ impl<'a> Flow<'a> {
         let above = (rp.style.clone(), rp.contextual_spacing, rp.space_after, rp.after_auto, self.list);
         let ahead = Ahead { width: self.width, new_page: pb.next_starts_page, page: Some(room), web: pb.web };
         let (rows, _) = next_first_line(ctx, self.block, &mut ctx.counters.clone(), ahead, counts_after.then_some(&above));
-        if pb.y + tail + rows <= pb.bottom + 0.01 {
+        // A need no column can hold is left alone, as `keep_together` leaves it.
+        if pb.y + tail + rows <= pb.bottom + 0.01 || tail + rows > column + 0.01 {
             return fit.l1;
         }
         let mut l1 = n.saturating_sub(if rp.widow_control { 2 } else { 1 }).max(l0);
