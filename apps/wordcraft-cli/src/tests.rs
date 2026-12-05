@@ -350,6 +350,17 @@ fn mcp_headless_session_takes_the_author_flag() {
     assert_eq!(unnamed.session.author, wordcraft_mcp::Headless::default().session.author, "no flag keeps the default author");
 }
 
+/// `mcp --author` without a name is refused, also when another option follows it, instead of
+/// starting with the default author or that option as the name.
+#[test]
+fn mcp_author_needs_a_name() {
+    assert_eq!(mcp_author(&args(&["--headless", "--author", "Claude"])), Ok(Some("Claude".to_string())));
+    assert_eq!(mcp_author(&args(&["--headless"])), Ok(None));
+    for given in [vec!["--author"], vec!["--author", "--headless"], vec!["--author", "A", "--author", "B"]] {
+        assert!(mcp_author(&args(&given)).is_err(), "{given:?}");
+    }
+}
+
 /// `--connect` is refused whether or not it has a value, written apart or as `--connect=…`, even with both roots valid.
 #[test]
 fn mcp_connect_is_refused_without_a_value_too() {

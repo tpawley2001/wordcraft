@@ -263,6 +263,17 @@ fn find_option_arg<'a>(args: &'a [String], name: &str) -> OptionArg<'a> {
     }
 }
 
+/// `mcp --author NAME`: absent is the default author; a flag without a name, or given twice, is a
+/// usage error, never an unnamed session or the next option taken as the name.
+fn mcp_author(args: &[String]) -> Result<Option<String>, String> {
+    match find_option_arg(args, "--author") {
+        OptionArg::Absent => Ok(None),
+        OptionArg::Duplicate => Err("mcp: duplicate --author option".into()),
+        OptionArg::MissingValue => Err("mcp: --author requires a name".into()),
+        OptionArg::Value(name) => Ok(Some(name.to_string())),
+    }
+}
+
 fn parse_page_arg(command: &str, args: &[String]) -> Result<Option<u64>, String> {
     match find_option_arg(args, "--page") {
         OptionArg::Absent => Ok(None),
@@ -778,7 +789,8 @@ fn run<S: AsRef<OsStr>>(args: &[S]) -> Result<(), Failure> {
             wordcraft_engine::file_access::confine_process(roots.clone());
             let show = |root: Option<&std::path::Path>| root.map_or_else(|| "none".to_string(), |r| r.display().to_string());
             eprintln!("wordcraft-cli: files confined: read root {}, write root {}", show(roots.read_root()), show(roots.write_root()));
-            let backend: Box<dyn wordcraft_mcp::Backend> = Box::new(headless_mcp(roots, arg_value(&rest, "--author").as_deref())?);
+            let author = mcp_author(&rest)?;
+            let backend: Box<dyn wordcraft_mcp::Backend> = Box::new(headless_mcp(roots, author.as_deref())?);
             let mut server = wordcraft_mcp::Server::new(backend);
             let stdin = std::io::stdin();
             // A client that closes our stdout has hung up: `serve` returns BrokenPipe and we end cleanly.
