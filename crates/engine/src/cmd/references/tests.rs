@@ -1586,6 +1586,36 @@ fn a_missing_references_error_is_in_the_interface_language() {
     assert_eq!(shown, [french, "Target"]);
 }
 
+#[test]
+fn full_context_ref_keeps_an_ancestor_when_the_label_does_not_show_it() {
+    use std::sync::Arc;
+    use wordcraft_doc::numbering::Level;
+    use wordcraft_doc::props::NumRef;
+    use wordcraft_doc::{Document, ListKind};
+
+    for (template, own, full) in [("%1-%2.", "1-1", "1-1"), ("(%2).", "(1)", "1(1)")] {
+        let mut doc = Document::from_text("Parent\nTarget\nRefs ");
+        let numbering = Arc::make_mut(&mut doc.numbering);
+        let num = numbering.add_list(ListKind::Numbered);
+        numbering.nums[0].level_overrides = vec![(1, Level { text: template.into(), ..Default::default() })];
+        for level in 0..=1u8 {
+            doc.para_mut(StoryRef::Body, &Path::top(usize::from(level))).unwrap().props.numbering = Some(NumRef { num, level });
+        }
+
+        let mut s = Session::new(doc);
+        s.run("select.text", &json!({"text": "Target"})).unwrap();
+        s.run("insert.bookmark", &json!({"name": "Mark"})).unwrap();
+        s.run("caret.docEnd", &json!({})).unwrap();
+        for instr in [r"REF Mark \n", r"REF Mark \w"] {
+            s.run("insert.field", &json!({"instr": instr})).unwrap();
+            s.run("text.insert", &json!({"text": " "})).unwrap();
+        }
+        let refs = stale_last_paragraph(&mut s, "stale");
+        update_fields(&mut s).unwrap();
+        assert_eq!(results_in(&s.doc, &refs), [own, full], "{template}");
+    }
+}
+
 /// A REF showing the number (`\r`, `\n`, `\w`) of a bookmarked paragraph that has none shows
 /// 0 when printed or exported, as Word does, never the paragraph's text; a plain REF to the same
 /// bookmark shows the text.
