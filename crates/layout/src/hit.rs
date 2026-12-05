@@ -989,29 +989,50 @@ impl DocLayout {
     /// In turned text, the position on the next (`next`) or previous line in reading order, at
     /// `goal` along the line (its own frame; `None` keeps the caret's). Returns it with that
     /// along-line coordinate. Only lines of the same flow count (the paragraphs of one story
-    /// level or of one table cell, not another cell's), so `None` at the first/last line of the
-    /// caret's flow on the page.
+    /// level or of one table cell, not another cell's). Past the caret's page's last (or first)
+    /// line of the flow it goes on to the next (previous) page that has lines of the flow, so
+    /// `None` only at the first/last line of the whole flow.
     pub fn turned_line(&self, pos: &Pos, goal: Option<f32>, next: bool, page_hint: usize) -> Option<(Pos, f32)> {
         let c = self.caret_on(pos, page_hint)?;
-        let lines: Vec<(&Path, &std::sync::Arc<ParaLayout>, usize)> = items_of(self.pages.get(c.page)?, pos.story)
-            .filter_map(|it| match it {
-                Placed::Lines { story, path, para, l0, l1, turn, .. }
-                    if *story == pos.story && turn.is_turned() && path.parent() == pos.path.parent() =>
-                {
-                    Some((path, para, *l0, *l1))
-                }
-                _ => None,
-            })
-            .flat_map(|(path, para, l0, l1)| (l0..l1).map(move |li| (path, para, li)))
-            .collect();
+        let flow_on = |page: usize| -> Vec<(&Path, &std::sync::Arc<ParaLayout>, usize)> {
+            let Some(p) = self.pages.get(page) else { return Vec::new() };
+            items_of(p, pos.story)
+                .filter_map(|it| match it {
+                    Placed::Lines { story, path, para, l0, l1, turn, .. }
+                        if *story == pos.story && turn.is_turned() && path.parent() == pos.path.parent() =>
+                    {
+                        Some((path, para, *l0, *l1))
+                    }
+                    _ => None,
+                })
+                .flat_map(|(path, para, l0, l1)| (l0..l1).map(move |li| (path, para, li)))
+                .collect()
+        };
+        let lines = flow_on(c.page);
         let here = lines.iter().position(|(path, para, li)| *path == &pos.path && *li == para.line_of(pos.off))?;
-        let (path, para, li) = lines.get(if next { here + 1 } else { here.checked_sub(1)? })?;
         let gx = match goal {
             Some(g) => g,
-            None => lines[here].1.x_of(lines[here].2, pos.off)?,
+            None => {
+                let (_, para, li) = lines.get(here)?;
+                para.x_of(*li, pos.off)?
+            }
         };
-        let off = para.off_at_x(*li, gx);
-        Some((Pos { story: pos.story, path: (*path).clone(), off }, gx))
+        let on_page = if next { lines.get(here + 1) } else { here.checked_sub(1).and_then(|i| lines.get(i)) };
+        let (path, para, li) = match on_page {
+            Some(&found) => found,
+            None => {
+                // The next (previous) page with lines of this flow: a page holding only a
+                // float, say, has none.
+                let mut pages: Box<dyn Iterator<Item = usize>> =
+                    if next { Box::new(c.page + 1..self.pages.len()) } else { Box::new((0..c.page).rev()) };
+                pages.find_map(|p| {
+                    let other = flow_on(p);
+                    if next { other.first().copied() } else { other.last().copied() }
+                })?
+            }
+        };
+        let off = para.off_at_x(li, gx);
+        Some((Pos { story: pos.story, path: path.clone(), off }, gx))
     }
 
     /// The position one line up (`dir < 0`) or down from `pos`, keeping `goal_x` (page x).
