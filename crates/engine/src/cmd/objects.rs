@@ -24,7 +24,7 @@ mod specs;
 mod stacking;
 mod wrap_points;
 
-pub(crate) use arrange::{anchor_paragraph, nearest_line};
+pub(crate) use arrange::{anchor_paragraph, nearest_line, shifted_float_offset};
 pub use arrange::{drop_anchor, moves_with_text};
 pub(crate) use group::Ungrouped;
 #[cfg(test)]

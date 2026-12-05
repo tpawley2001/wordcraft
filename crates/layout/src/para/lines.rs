@@ -31,6 +31,9 @@ struct Breaker<'e> {
     /// The space before the paragraph that the flow laid out above it, which a Top-and-Bottom
     /// object in it is laid out again below (see [`ParaEnv::space_before`]).
     space_before: f32,
+    /// Whether `[top - space_before, top]` holds laid-out space before (initially and after a
+    /// Top-and-Bottom push), rather than a span cleared past a side-wrapping object (#8614, #8687).
+    space_band: bool,
     mark_style: u32,
     /// The last line ends with an inline embedded object reaching past its right edge: the
     /// paragraph mark goes to a line of its own (see [`overflowing_ole_object_ends`]).
@@ -461,6 +464,7 @@ impl<'e> Breaker<'e> {
             i: 0,
             top: 0.0,
             first: true,
+            space_band: true,
             row_rest: VecDeque::new(),
             row_first: 0,
             skipped: 0,
@@ -604,23 +608,28 @@ impl<'e> Breaker<'e> {
             let lo = self.row_left(pl);
             // A Top-and-Bottom object ending in the paragraph's space before (or reaching into
             // its first line) is a block the first line starts below, with that space before
-            // laid out again under it (#7143). Exclusions are relative to the first line's
-            // original top (0), so the band stays anchored there (`[-before, est_h]`) even after
-            // `row_spans` or `skip_row` moves `self.top` down past a side-wrapping object (#8614):
-            // only the space the flow actually laid out above 0 holds a space-before obstruction.
+            // laid out again under it (#7143). The band looks `space_before` above `self.top`
+            // initially and after a Top-and-Bottom push, so a second Top-and-Bottom object
+            // stacked below the first re-applies that space too (#8687), but not after a
+            // side-wrapping push (`row_spans` or `skip_row`), where the span above `self.top` was
+            // cleared past a side-wrapping object rather than laid out as space before (#8614).
             // An object above a gap that collapsing, contextual spacing or a page top removed
             // takes no room, while the part of a merged gap that was laid out still does.
-            if self.first && self.space_before > 0.0 {
+            if self.first && self.space_band && self.space_before > 0.0 {
                 let before = self.space_before;
-                let band = (-before, self.est_h + before, self.table_h + before);
+                let band = (self.top - before, self.est_h + before, self.table_h + before);
                 if let Some(below) = self
                     .exclusions
                     .iter()
                     .filter(|e| e.top_bottom && e.intersects_row(band.0, band.1, band.2, lo, self.base_right))
                     .map(|e| e.bottom)
                     .reduce(f32::max)
+                    && below + before > self.top
+                    && guard < 50
                 {
-                    self.top = self.top.max(below + before);
+                    self.top = below + before;
+                    guard += 1;
+                    continue;
                 }
             }
             let row = (self.top, self.est_h, self.table_h);
@@ -637,6 +646,7 @@ impl<'e> Breaker<'e> {
                 }
                 Err(below) if below > self.top && guard < 50 => {
                     self.top = below;
+                    self.space_band = false;
                     guard += 1;
                 }
                 Ok((None, _)) | Err(_) => {
@@ -785,6 +795,7 @@ impl<'e> Breaker<'e> {
             // objects (and maybe more), so the word fits none of them either. Take the whole
             // run of one-row steps at once. A floating table that ends first still lets the
             // text start right below it.
+            self.space_band = false;
             match self
                 .exclusions
                 .iter()

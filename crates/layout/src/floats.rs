@@ -559,7 +559,7 @@ pub(crate) fn anchor_floats(
     pb: &mut PageBuilder,
     anchor: FloatAnchor,
     force: &[usize],
-) -> (HashMap<usize, Rect>, Arc<ParaLayout>, Vec<para::Exclusion>, Vec<usize>) {
+) -> (HashMap<usize, AnchoredFloat>, Arc<ParaLayout>, Vec<para::Exclusion>, Vec<usize>) {
     let FloatAnchor { p, block, y0, place, .. } = anchor;
     ctx.fields.page = pb.number;
     // Each layout of it here counts its automatic equation numbers from the same place.
@@ -602,8 +602,8 @@ pub(crate) fn anchor_floats(
 /// (`wp:positionV relativeFrom="paragraph"` / `"line"`, no alignment), placed at its rectangle in
 /// `rects` for the paragraph's top `top`, ends below `limit` and would end within `room` below
 /// the paragraph's top on the next page: Word starts the paragraph there and the object goes with it.
-pub(crate) fn square_float_past(p: &Paragraph, rects: &HashMap<usize, Rect>, top: f32, limit: f32, room: f32) -> bool {
-    rects.iter().any(|(oi, r)| {
+pub(crate) fn square_float_past(p: &Paragraph, rects: &HashMap<usize, AnchoredFloat>, top: f32, limit: f32, room: f32) -> bool {
+    rects.iter().any(|(oi, AnchoredFloat { rect: r, .. })| {
         let Some((_, _, float)) = p.objects.get(*oi).and_then(floating) else { return false };
         square_down_from_para(float) && r.bottom() > limit + 0.01 && r.bottom() - top <= room + 0.01
     })
@@ -630,9 +630,9 @@ pub(crate) fn onto_paper(mode: u32, float: &Float, r: Rect, text_before: bool, (
 /// objects moved onto the paper ([`onto_paper`], at its rectangle in `rects`, ending at
 /// `page_h`): the line went below it. The paragraph then starts on the next page with the object
 /// placed as positioned ([`square_float_past`]).
-pub(crate) fn no_room_beside_shifted(p: &Paragraph, rects: &HashMap<usize, Rect>, (line_top, pushed): (f32, bool), page_h: f32) -> bool {
+pub(crate) fn no_room_beside_shifted(p: &Paragraph, rects: &HashMap<usize, AnchoredFloat>, (line_top, pushed): (f32, bool), page_h: f32) -> bool {
     pushed
-        && rects.iter().any(|(oi, r)| {
+        && rects.iter().any(|(oi, AnchoredFloat { rect: r, .. })| {
             p.objects.get(*oi).and_then(floating).is_some_and(|(_, _, f)| square_down_from_para(f))
                 && (r.bottom() - page_h).abs() < 0.01
                 && line_top >= r.bottom() - 0.5
@@ -749,13 +749,28 @@ pub(crate) fn goes_with_mark(o: &InlineObject) -> bool {
     floating(o).is_some_and(|(_, _, f)| matches!(f.v_rel, Anchor::Paragraph | Anchor::Line))
 }
 
+/// A floating object placed before its paragraph's objects are drawn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AnchoredFloat {
+    pub(crate) rect: Rect,
+    /// The top its vertical offset was measured from when it was placed again from the pushed
+    /// first line ([`replace_from_first_line`]); otherwise the paragraph's.
+    pub(crate) pushed_origin: Option<f32>,
+}
+
+impl AnchoredFloat {
+    pub(crate) fn new(rect: Rect) -> Self {
+        Self { rect, pushed_origin: None }
+    }
+}
+
 /// [`anchor_floats`], leaving out the floats in `late` (in order).
 fn anchor_floats_but(
     ctx: &mut Ctx,
     pb: &mut PageBuilder,
     anchor: FloatAnchor,
     late: &[usize],
-) -> (HashMap<usize, Rect>, Arc<ParaLayout>, Vec<para::Exclusion>) {
+) -> (HashMap<usize, AnchoredFloat>, Arc<ParaLayout>, Vec<para::Exclusion>) {
     let FloatAnchor { p, block, y0, before, label, place, .. } = anchor;
     ctx.fields.page = pb.number;
     ctx.fields.page_format = pb.page_format;
@@ -807,9 +822,8 @@ fn anchor_floats_but(
     }
     // A wrapping object that pushed the first line down moves the floats measured from it (#6567).
     let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0));
-    if placing && lead > 0.0 {
-        replace_from_first_line(ctx, pb, anchor, lead, (&mut rects, &areas));
-    }
+    let pushed = if placing && lead > 0.0 { replace_from_first_line(ctx, pb, anchor, lead, (&mut rects, &areas)) } else { HashMap::new() };
+    let rects = rects.into_iter().map(|(oi, rect)| (oi, AnchoredFloat { rect, pushed_origin: pushed.get(&oi).copied() })).collect();
     (rects, pl, rel)
 }
 
@@ -1006,14 +1020,16 @@ type AreaSlots = HashMap<usize, Option<(usize, f32)>>;
 /// them from where that line starts, so they are placed again that far down (#6567). Only down:
 /// across each stays where it was placed. One whose wrap area would then reach the first line
 /// stays where it was, as that line was laid out without it in the way; so does one that already
-/// reaches the first line.
+/// reaches the first line. Returns the top each one moved, positioned from its paragraph or line,
+/// is now measured from (the pushed first line's paragraph top), by object index.
 fn replace_from_first_line(
     ctx: &mut Ctx,
     pb: &mut PageBuilder,
     anchor: FloatAnchor,
     lead: f32,
     (rects, areas): (&mut HashMap<usize, Rect>, &AreaSlots),
-) {
+) -> HashMap<usize, f32> {
+    let mut pushed = HashMap::new();
     let FloatAnchor { p, block, y0, before, .. } = anchor;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let page = pb.pages.len().saturating_sub(1);
@@ -1033,6 +1049,12 @@ fn replace_from_first_line(
                 continue;
             }
             rects.insert(oi, moved);
+            if !matches!(
+                float.v_rel,
+                Anchor::Page | Anchor::Margin | Anchor::TopMargin | Anchor::BottomMargin | Anchor::InsideMargin | Anchor::OutsideMargin
+            ) {
+                pushed.insert(oi, top + lead);
+            }
             if let Some((k, _)) = area
                 && let Some(slot) = pb.excl.get_mut(k)
             {
@@ -1042,6 +1064,7 @@ fn replace_from_first_line(
             }
         }
     }
+    pushed
 }
 
 /// Whether `float` is placed from its paragraph's top rounded to the nearest twip: positioned
@@ -1254,7 +1277,7 @@ pub(crate) struct ObjectPlacement<'a> {
     pub lines: (usize, usize),
     pub origin: (f32, f32),
     pub at: &'a ObjFrame<'a>,
-    pub floats: &'a HashMap<usize, Rect>,
+    pub floats: &'a HashMap<usize, AnchoredFloat>,
     /// These lines hold the paragraph's own start: a later piece, even one holding line 0 after
     /// the rest of the paragraph was laid out again for another column (#2382), places no
     /// floating objects but its late ones.
@@ -1322,13 +1345,13 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 continue;
             }
             let pinned = at.pinned.and_then(|m| m.get(&oi)).copied().filter(|_| floating);
-            let rect = if let Some(r) = pinned {
-                r
+            let (rect, origin_y) = if let Some(r) = pinned {
+                (r, at.para_y)
             } else if let Some(l) = late_here {
-                l.rect
+                (l.rect, l.top)
             } else if floating {
                 match floats.get(&oi) {
-                    Some(r) => *r,
+                    Some(placed) => (placed.rect, placed.pushed_origin.unwrap_or(at.para_y)),
                     None => {
                         // Not placed already (web view, outline): one placed from a later line starts there.
                         let drop = match pl.lines.first() {
@@ -1337,13 +1360,14 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                         };
                         let w = placed_width(ctx, obj, w);
                         let h = ctx.float_height(obj, w, h);
-                        float_rect(at.page, at.col, at.para_y + drop, w, h, float)
+                        (float_rect(at.page, at.col, at.para_y + drop, w, h, float), at.para_y)
                     }
                 }
             } else {
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
                 let modern = ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
-                display::inline_rect(Some(obj), cx, y + (line.baseline - fl.top), c.adv, (c.obj_h, c.obj_d), pl.rule_room(line, k), modern)
+                let r = display::inline_rect(Some(obj), cx, y + (line.baseline - fl.top), c.adv, (c.obj_h, c.obj_d), pl.rule_room(line, k), modern);
+                (r, at.para_y)
             };
             let (mut behind, mut front) = (Vec::new(), Vec::new());
             let layer = if float.wrap == Wrap::BehindText { &mut behind } else { &mut front };
@@ -1412,7 +1436,7 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 off: c.start,
                 text_box: shown,
                 wrap: float.wrap,
-                origin: Point::new(at.col.0, late_here.map_or(at.para_y, |l| l.top)),
+                origin: Point::new(at.col.0, origin_y),
                 group_boxes,
             });
             for (id, rect, spin, shape) in boxes {

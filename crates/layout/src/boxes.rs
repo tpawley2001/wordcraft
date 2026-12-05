@@ -1,7 +1,7 @@
 use super::ctx::{Ctx, page_anchored};
 use super::floats::{
-    ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, from_page_in_cell, left_out_objects, line_drops, place_objects,
-    placed_width, rel_exclusions, settle_line_drops, wrap_area,
+    AnchoredFloat, ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, from_page_in_cell, left_out_objects, line_drops,
+    place_objects, placed_width, rel_exclusions, settle_line_drops, wrap_area,
 };
 use super::page::PageFrame;
 use super::placed::Placed;
@@ -487,7 +487,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             let w = placed_width(ctx, o, w);
                             let h = ctx.float_height(o, w, h);
                             let float_y = if matches!(float.v_rel, Anchor::Paragraph | Anchor::Line) { r.y } else { y };
-                            floats.insert(oi, float_rect(frame, (0.0, width), float_y, w, h, float));
+                            floats.insert(oi, AnchoredFloat::new(float_rect(frame, (0.0, width), float_y, w, h, float)));
                         }
                         let at = ObjFrame { page: frame, col: (0.0, width), para_y: r.y, table_chr: table.map(|t| &t.chr), pinned: None, late: None };
                         let placement = ObjectPlacement {
@@ -590,7 +590,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         // off is placed on the page once the pages are known
                         // (`place_cell_floats_on_pages`): no room in the cell, nothing wrapped.
                         if from_page_in_cell(ctx, story, in_cell, float) {
-                            floats.insert(oi, r);
+                            floats.insert(oi, AnchoredFloat::new(r));
                             continue;
                         }
                         // Only move an offset-positioned float when its box crosses the outer
@@ -624,7 +624,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                                 }
                             }
                         }
-                        floats.insert(oi, r);
+                        floats.insert(oi, AnchoredFloat::new(r));
                     }
                     let rel = rel_exclusions(&excl, 0.0, y, applied);
                     // Laid out again when there is anything to wrap around, or was before.
