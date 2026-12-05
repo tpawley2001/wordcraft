@@ -1,8 +1,10 @@
 //! Older-mode table outdent (#3407), measured in Word on synthetic documents: Arial text, page left
 //! margin 72pt, a body paragraph, then a fixed two-column table (150pt columns) with no table
 //! style and table cell margins of 0 on the left and right. The first cell's text sits relative to
-//! the body text by the first cell's own left margin in both modes: before Word 2013 layout the
-//! table moves out by its default left cell margin (0 here), not the first cell's own.
+//! the body text by the first cell's own left margin in both modes. Before Word 2013 layout the
+//! table moves out by that margin, and the files have no Normal Table behind the table, so the
+//! docx reader gives it the indent that cancels it (`normal_table_start.rs` in `crates/docx`):
+//! built here the same way.
 
 use super::*;
 use std::sync::Arc;
@@ -18,6 +20,9 @@ fn cell_text_offset(mode: u32, first_cell_left: Option<f32>) -> f32 {
     table.props.style = None;
     table.props.fixed = true;
     table.props.cell_margins = Some([0.0, 0.0, 0.0, 0.0]);
+    if mode < 15 {
+        table.props.indent = first_cell_left.filter(|l| *l > 0.0);
+    }
     for (i, c) in table.rows[0].cells.iter_mut().enumerate() {
         if i == 0 {
             c.props.margins = first_cell_left.map(|l| [0.0, l, 0.0, 0.0]);

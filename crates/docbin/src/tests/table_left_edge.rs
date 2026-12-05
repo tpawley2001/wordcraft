@@ -146,3 +146,19 @@ fn the_table_takes_its_first_row_s_edge_and_keeps_its_column_widths() {
     assert_eq!(t.rows[0].cells.iter().map(|c| c.span()).collect::<Vec<_>>(), [2, 1]);
     assert_eq!(t.rows[1].props.grid_before, 1);
 }
+
+#[test]
+fn the_first_cells_own_left_padding_is_the_margin_added_to_the_edge() {
+    // sprmTCellPadding for cell 0's left side (180 twips): the layout stands the table out by that
+    // cell's margin, so the edge (180) plus 180 keeps it where Word draws it. Cell 1's own padding
+    // doesn't count.
+    let cell_padding = |first: u8, twips: u16| {
+        let mut operand = vec![6, first, first + 1, 0x02, 3];
+        operand.extend(twips.to_le_bytes());
+        super::grpprl(&[(0xD632, &operand)])
+    };
+    let got = indent(2, &[&def_table(&[180, 947, 9900]), &gap_half(72), &cell_padding(0, 180)]);
+    assert_indent(got, 18.0, "first cell padding 180");
+    let got = indent(2, &[&def_table(&[180, 947, 9900]), &gap_half(72), &cell_padding(1, 180)]);
+    assert_indent(got, 12.6, "second cell padding 180");
+}

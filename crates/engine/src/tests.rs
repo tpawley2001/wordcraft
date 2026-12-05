@@ -115,6 +115,7 @@ mod sort_number_date_word;
 mod grid_settings;
 mod spacing_lines;
 mod style_header_rows;
+mod legacy_first_cell_margin;
 mod embed_fonts_save;
 mod fonts;
 mod font_substitution;

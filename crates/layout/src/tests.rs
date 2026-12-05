@@ -720,18 +720,20 @@ fn legacy_table_gap(mode: u32, allow: bool, location: SpacingLocation) -> f32 {
     baselines[1] - baselines[0] - 24.0
 }
 
-/// #3407: in an older-mode document the table moves out by its default left cell margin
-/// (`w:tblCellMar`), not the first cell's own (`w:tcMar`): with a table margin of 1pt and cells of
-/// 7.2pt, the table sits 1pt out and the text starts 6.2pt in (7.2 for a margin of 0, as in the
-/// report). Word 2013 mode doesn't move the table out at all. The table's 1pt keeps the two modes
-/// apart: with 0 a wrongly applied outdent would give the same 7.2.
+/// #6973: in an older-mode document the table moves out by its first cell's own left margin
+/// (`w:tcMar`, 7.2pt here), not the table's default (`w:tblCellMar`, 1pt), so the first cell's
+/// text is at the margin plus the table's indent whatever the two margins: with the indent the
+/// docx reader gives a table with no Normal Table behind it (the first cell's margin) the text is
+/// 7.2pt in, as in Word (modes 11, 12 and 14: 4pt in for a 4pt cell margin over a 2pt table one),
+/// and with a 10pt indent 10pt in. Word 2013 mode doesn't move the table out at all.
 #[test]
-fn legacy_table_outdent_ignores_the_first_cells_own_margin() {
-    let text_x = |mode: u32| {
+fn legacy_table_outdent_is_the_first_cells_own_margin() {
+    let text_x = |mode: u32, indent: Option<f32>| {
         let mut d = Document::new();
         d.settings.compat_mode = mode;
         let mut table = Table::new(1, 2, 400.0);
         table.props.style = None;
+        table.props.indent = indent;
         table.props.cell_margins = Some([0.0, 1.0, 0.0, 0.0]);
         for c in &mut table.rows[0].cells {
             c.props.margins = Some([3.6, 7.2, 3.6, 7.2]);
@@ -745,9 +747,12 @@ fn legacy_table_outdent_ignores_the_first_cells_own_margin() {
         });
         x.unwrap() - d.last_section.margin_left
     };
-    assert!((text_x(14) - 6.2).abs() < 0.01, "older mode: {}", text_x(14));
+    for mode in [11, 12, 14] {
+        assert!((text_x(mode, Some(7.2)) - 7.2).abs() < 0.01, "mode {mode}, cancelling indent: {}", text_x(mode, Some(7.2)));
+        assert!((text_x(mode, Some(10.0)) - 10.0).abs() < 0.01, "mode {mode}, 10pt indent: {}", text_x(mode, Some(10.0)));
+    }
     // Word 2013 mode doesn't move the table out: the text is in by the cell's margin alone.
-    assert!((text_x(15) - 7.2).abs() < 0.01, "Word 2013 mode: {}", text_x(15));
+    assert!((text_x(15, None) - 7.2).abs() < 0.01, "Word 2013 mode: {}", text_x(15, None));
 }
 
 #[test]
