@@ -137,6 +137,17 @@ pub(crate) fn paste_copied_files(app: &mut WordApp) -> Option<Result<Value, Stri
     }
 }
 
+/// Paste the clipboard's picture when it is one image (pixels or an encoded picture); `None`
+/// for copied files, pixels or a picture that can't be read, or none: the caller pastes as usual.
+pub(crate) fn paste_image(app: &mut WordApp) -> Option<Result<Value, String>> {
+    let picture = match read(app)? {
+        ClipboardPicture::Pixels { width, height, rgba } => ClipboardPicture::Encoded(png_from_rgba(width, height, rgba).ok()?),
+        picture @ ClipboardPicture::Encoded(_) => picture,
+        ClipboardPicture::Files(_) | ClipboardPicture::Unreadable(_) => return None,
+    };
+    insert(app, picture)
+}
+
 /// What the host reads from the clipboard, when it has a clipboard service at all.
 fn read(app: &WordApp) -> Option<ClipboardPicture> {
     app.services.clipboard_picture.as_ref()?()
@@ -244,6 +255,159 @@ mod tests {
 
     fn pictures(a: &mut WordApp) -> usize {
         a.session.run("arrange.selectionPane", &json!({})).unwrap().as_array().map(|x| x.len()).unwrap_or(0)
+    }
+
+    /// An app whose clipboard holds `text`, `html` and `rtf` (each when given) and `picture`.
+    fn app_offering(text: Option<&str>, html: Option<&str>, rtf: Option<&str>, picture: impl Fn() -> Option<ClipboardPicture> + 'static) -> WordApp {
+        let owned = |t: Option<&str>| t.map(str::to_string);
+        let (text, html, rtf) = (owned(text), owned(html), owned(rtf));
+        let services = Services {
+            clipboard_text: Some(Box::new(move || text.clone())),
+            clipboard_html: Some(Box::new(move || html.clone())),
+            clipboard_rtf: Some(Box::new(move || rtf.clone())),
+            clipboard_picture: Some(Box::new(picture)),
+            ..Default::default()
+        };
+        let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), services);
+        a.run("file.options", json!({"smartCutPaste": false})).unwrap();
+        a
+    }
+
+    fn pixels() -> Option<ClipboardPicture> {
+        Some(ClipboardPicture::Pixels { width: 4, height: 4, rgba: vec![200; 4 * 4 * 4] })
+    }
+
+    /// Pixels whose size doesn't match their bytes.
+    fn malformed() -> Option<ClipboardPicture> {
+        Some(ClipboardPicture::Pixels { width: 1, height: 1, rgba: vec![1, 0, 0, 0, 1, 0, 0, 0] })
+    }
+
+    fn body(a: &WordApp) -> String {
+        a.session.doc.plain_text(wordcraft_doc::StoryRef::Body)
+    }
+
+    /// Rich formats that hold nothing to paste (an `img` linking to the web, an empty RTF) leave
+    /// the clipboard's pixels to paste, one undo step.
+    #[test]
+    fn ordinary_paste_falls_back_to_pixels_when_rich_formats_have_no_content() {
+        let linked_image = r#"<a href="https://example.test/"><img src="https://example.test/picture.png"></a>"#;
+        for (html, rtf) in [(Some(linked_image), None), (None, Some(r"{\rtf1\ansi}"))] {
+            let mut app = app_offering(None, html, rtf, pixels);
+            let before = app.session.undo_depth();
+            app.run("edit.paste", json!({})).unwrap();
+            assert_eq!(pictures(&mut app), 1);
+            assert_eq!(wordcraft_render::image_size(app.session.doc.media.values().next().unwrap()), Some((4, 4)));
+            assert_eq!(app.session.undo_depth(), before + 1);
+            app.run("edit.undo", json!({})).unwrap();
+            assert_eq!(pictures(&mut app), 0);
+            assert_eq!(app.session.undo_depth(), before);
+        }
+    }
+
+    #[test]
+    fn empty_rich_paste_distinguishes_unreadable_and_absent_bitmaps() {
+        let empty_rtf = Some(r"{\rtf1\ansi}");
+        let mut absent = app_offering(None, None, empty_rtf, || None);
+        let before = absent.session.undo_depth();
+        let nothing = crate::system_clipboard::nothing_to_paste(&absent);
+        assert_eq!(absent.run("edit.paste", json!({})).unwrap_err(), nothing);
+        assert_eq!(absent.session.undo_depth(), before);
+
+        let mut unreadable = app_offering(None, None, empty_rtf, || Some(ClipboardPicture::Unreadable("malformed bitmap".into())));
+        let before = unreadable.session.undo_depth();
+        let error = unreadable.run("edit.paste", json!({})).unwrap_err();
+        assert!(error.contains("malformed bitmap"), "{error}");
+        assert_eq!(unreadable.status_msg.as_ref().map(|(m, _)| m.as_str()), Some(error.as_str()));
+        assert_eq!(unreadable.session.undo_depth(), before);
+        assert_eq!(pictures(&mut unreadable), 0);
+
+        let mut with_text = app_offering(Some("usable text"), None, empty_rtf, || Some(ClipboardPicture::Unreadable("malformed bitmap".into())));
+        with_text.run("edit.paste", json!({})).unwrap();
+        assert_eq!(body(&with_text), "usable text");
+        assert_eq!(pictures(&mut with_text), 0);
+    }
+
+    #[test]
+    fn fallback_pixels_do_not_override_a_refused_paste() {
+        let empty_rtf = Some(r"{\rtf1\ansi}");
+        let mut app = app_offering(None, None, empty_rtf, pixels);
+        app.session.doc.settings.protection = Some("readOnly".into());
+        let err = app.run("edit.paste", json!({})).unwrap_err();
+        assert!(err.contains("read only"), "{err}");
+        assert_eq!(pictures(&mut app), 0);
+
+        let mut app = app_offering(None, None, empty_rtf, pixels);
+        app.run("insert.equation", json!({"linear": "abc"})).unwrap();
+        assert!(app.session.math.is_some());
+        assert!(app.run("edit.paste", json!({})).is_err());
+        assert_eq!(pictures(&mut app), 0);
+    }
+
+    /// A browser's Copy Image: markup holding just the `img` and, as text, its address, alt
+    /// text, title or a `srcset` address. The pixels paste, not the text.
+    #[test]
+    fn ordinary_paste_prefers_pixels_for_a_single_image_offer() {
+        let url = "https://example.test/picture.png";
+        let html = format!(r#"<meta http-equiv="content-type" content="text/html; charset=utf-8"><img src="{url}" alt="A &amp; B">"#);
+        let url_and_alt = format!("{url}\r\nA & B");
+        let title = "Picture title";
+        let srcset_url = "https://example.test/picture-2x.png";
+        let comma_srcset_url = "https://example.test/a,b.png";
+        let offers = [
+            (url, html.clone()),
+            ("A & B", html.clone()),
+            (&url_and_alt, html.clone()),
+            (title, format!(r#"<img src="{url}" title="{title}">"#)),
+            (srcset_url, format!(r#"<img src="{url}" srcset="{srcset_url} 2x">"#)),
+            (comma_srcset_url, format!(r#"<img src="{url}" srcset="{comma_srcset_url} 2x">"#)),
+        ];
+        for (text, html) in offers {
+            let mut app = app_offering(Some(text), Some(&html), None, pixels);
+            app.run("edit.paste", json!({})).unwrap();
+            assert_eq!(pictures(&mut app), 1, "clipboard text {text:?}");
+            assert!(!body(&app).contains(text));
+            app.run("edit.undo", json!({})).unwrap();
+            assert_eq!(pictures(&mut app), 0);
+        }
+
+        let false_match = "b.png";
+        let html = format!(r#"<img src="{url}" srcset="{comma_srcset_url} 2x">"#);
+        let mut app = app_offering(Some(false_match), Some(&html), None, pixels);
+        app.run("edit.paste", json!({})).unwrap();
+        assert_eq!(pictures(&mut app), 0);
+        assert_eq!(body(&app), false_match);
+    }
+
+    #[test]
+    fn single_image_offer_with_rtf_prefers_readable_pixels() {
+        let url = "https://example.test/picture.png";
+        let html = format!(r#"<img src="{url}">"#);
+        let rtf = r"{\rtf1\ansi Image fallback}";
+        let mut app = app_offering(Some(url), Some(&html), Some(rtf), pixels);
+        app.run("edit.paste", json!({})).unwrap();
+        assert_eq!(pictures(&mut app), 1);
+
+        let mut app = app_offering(Some(url), Some(&html), Some(rtf), malformed);
+        app.run("edit.paste", json!({})).unwrap();
+        assert_eq!(pictures(&mut app), 0);
+        assert_eq!(body(&app), "Image fallback");
+    }
+
+    #[test]
+    fn ordinary_paste_preserves_urls_rich_selections_and_unreadable_images() {
+        let url = "https://example.test/picture.png";
+        let img = format!(r#"<img src="{url}">"#);
+        let rich = format!("<p><strong>Caption</strong>{img}</p>");
+        let bad = malformed as fn() -> Option<ClipboardPicture>;
+        let good = pixels as fn() -> Option<ClipboardPicture>;
+        for (markup, bitmap, text, expected) in
+            [(None, good, url, url), (Some(rich.as_str()), good, "Caption", "Caption"), (Some(img.as_str()), bad, url, url)]
+        {
+            let mut app = app_offering(Some(text), markup, None, bitmap);
+            app.run("edit.paste", json!({})).unwrap();
+            assert_eq!(pictures(&mut app), 0);
+            assert_eq!(body(&app), expected);
+        }
     }
 
     /// Paste with only a picture on the clipboard inserts it at its natural size, one undo step.
