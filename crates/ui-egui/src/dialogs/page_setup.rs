@@ -45,6 +45,10 @@ pub(super) fn booklet_sheet_choices(current: u16) -> Vec<u16> {
 /// each selected section keeps its own others.
 /// The margins must fit the page as the Multiple pages mode lays it out (half the sheet for 2
 /// pages per sheet and Book fold).
+/// An exact (negative) top or bottom the dialog still shows as the section has it, on a page
+/// not turned, is left out of `layout.margins`, which keeps a side left out (a negative given
+/// counts as zero): changing another side keeps it exact, as the ruler does. The fit checks
+/// count an exact margin at its size.
 pub(super) fn page_layout_commands(
     app: &WordApp,
     (paper, was): ((f32, f32), (f32, f32)),
@@ -59,6 +63,20 @@ pub(super) fn page_layout_commands(
     let m = (top * ppu, bottom * ppu, left * ppu, right * ppu);
     let gutter = gutter.map(|g| g * ppu);
     let cur = sect(&app.session);
+    // The dialog shows a margin in its unit; within 0.01 pt it is the one the section has.
+    let kept = |shown: f32, now: f32| landscape == cur.landscape && now < 0.0 && (shown - now).abs() < 0.01;
+    let (keep_top, keep_bottom) = (kept(m.0, cur.margin_top), kept(m.1, cur.margin_bottom));
+    let sizes = |(t, b, l, r): (f32, f32, f32, f32)| (t.abs(), b.abs(), l.abs(), r.abs());
+    // The sides `layout.margins` sets: all but the exact ones kept.
+    let drop_kept = |mut v: Value| {
+        for (keep, k) in [(keep_top, "top"), (keep_bottom, "bottom")] {
+            if keep && let Some(o) = v.as_object_mut() {
+                o.remove(k);
+            }
+        }
+        v
+    };
+    let m = sizes(m);
     let new_gutter = gutter.unwrap_or(cur.gutter);
     let turned = |on: bool, (a, b): (f32, f32)| if on { (a.max(b), a.min(b)) } else { (a.min(b), a.max(b)) };
     // The margins must fit the page, which is half the sheet in a multiple-pages mode.
@@ -77,8 +95,8 @@ pub(super) fn page_layout_commands(
             margins[key] = json!(value);
         }
     }
-    let margins = ("layout.margins", margins);
-    let old_margins = (cur.margin_top, cur.margin_bottom, cur.margin_left, cur.margin_right);
+    let margins = ("layout.margins", drop_kept(margins));
+    let old_margins = sizes((cur.margin_top, cur.margin_bottom, cur.margin_left, cur.margin_right));
     // `layout.size` run first checks the section's margins and gutter as they are now.
     Ok(if !new_size || margins_fit(turned(cur.landscape, paper), old_margins, cur.gutter) {
         let mut v = if new_size { vec![size] } else { Vec::new() };
@@ -92,7 +110,7 @@ pub(super) fn page_layout_commands(
         if gutter.is_some() {
             zero["gutter"] = json!(0.0);
         }
-        vec![orientation, ("layout.margins", zero), size, margins]
+        vec![orientation, ("layout.margins", drop_kept(zero)), size, margins]
     })
 }
 
