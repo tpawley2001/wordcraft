@@ -1781,3 +1781,28 @@ fn the_last_border_survives_showing_another_document() {
     canvas.show_other_document(false);
     assert_eq!(canvas.last_border, "left");
 }
+
+/// #8921: a size typed in the Font Size box and committed with Enter formats the selection.
+#[test]
+fn a_size_typed_in_the_font_size_box_formats_the_selection() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample\n\nafter")), crate::Services::default());
+    app.run("select.all", json!({})).unwrap();
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(vec2(2400.0, 300.0))
+        .with_context_setup(|ctx| ctx.set_fonts(crate::theme::font_definitions(false, false)))
+        .build_ui_state(|ui, app: &mut WordApp| super::home::home(app, ui), app);
+    h.run_steps(2);
+    h.get_all_by_role(Role::TextInput).find(|n| n.value().is_some_and(|v| v.trim().parse::<f64>().is_ok())).expect("the font size box").focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(2);
+    h.event(egui::Event::Text("15".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let st = wordcraft_engine::cmd::format::state(&h.state().session);
+    assert_eq!(st.get("size").and_then(Value::as_f64), Some(15.0));
+}

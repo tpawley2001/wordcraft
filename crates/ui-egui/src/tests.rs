@@ -9884,3 +9884,19 @@ fn info_comments_field_and_total_editing_time() {
     h.state_mut().run("edit.undo", json!({})).unwrap();
     assert_eq!(h.state().session.doc.core.description, "", "both keystrokes undo as one step");
 }
+
+/// #8945: clicking a Navigation pane tab shows that view.
+#[test]
+fn nav_pane_tabs_switch_on_click() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app());
+    h.state_mut().session.view.nav_pane = true;
+    for _ in 0..2 {
+        h.step();
+    }
+    for (label, key) in [("Pages", "pages"), ("Results", "results"), ("Headings", "headings")] {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+        h.run();
+        assert_eq!(h.state().ui.nav_tab, key);
+    }
+}

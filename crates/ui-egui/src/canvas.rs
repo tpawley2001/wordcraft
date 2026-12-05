@@ -1896,6 +1896,15 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         };
         // A Format Painter holding a shape's formatting shows its pointer over the objects too.
         let over_object = over_object.map(|c| if app.session.shape_painter.is_some() { egui::CursorIcon::Copy } else { c });
+        // Ctrl/⌘ held over a link shows the hand, as a click there follows it (#8975).
+        let fallback = if fallback == egui::CursorIcon::Text
+            && !app.session.painter_armed()
+            && latest.is_some_and(|p| input::ctrl_over_link(app, ui, layout, &rects, &geo.bands, geo.scale, p))
+        {
+            egui::CursorIcon::PointingHand
+        } else {
+            fallback
+        };
         ui.ctx().set_cursor_icon(over_object.unwrap_or(fallback));
     }
     paint_fold_arrows(app, ui, layout, &rects, geo.scale, out.inner_rect);
@@ -1920,6 +1929,9 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
     app.canvas.auto_scroll.paint(ui, area);
     if let Some(h) = hruler {
         rulers(app, ui, h, vruler, &rects, layout, geo.scale);
+    } else if app.canvas.table_resize.as_ref().is_some_and(crate::table_resize::ResizeDrag::on_ruler) {
+        // Hidden rulers can't finish a border drag they started: drop it with its preview (#8915).
+        app.canvas.table_resize = None;
     }
     crate::mini_toolbar::track_dismissal(app, ui.ctx(), area);
     if let Some(sel) = app.canvas.mini_anchor

@@ -7525,3 +7525,87 @@ fn ruler_margin_drags_clamp_against_an_exact_opposite_margin() {
     assert_eq!(after.margin_top, -72.0);
     assert!(after.page_h - after.margin_top.abs() - after.margin_bottom >= MIN_TEXT - 0.01);
 }
+
+/// #8849: choosing Paste in the right-click context menu pastes from the system clipboard
+/// directly without relying on a platform `RequestPaste` round-trip.
+#[test]
+fn context_menu_paste_inserts_system_clipboard_text() {
+    let services = crate::Services { clipboard_text: Some(Box::new(|| Some("pasted text".into()))), ..Default::default() };
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello ")), services);
+    a.run("caret.docEnd", json!({})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 6);
+    let c = h.state_mut().session.layout().caret(&Pos::body(0, 6)).unwrap();
+    let at = screen(&mut h, c.x, c.top + c.height / 2.0);
+    right_click(&mut h, at);
+    assert!(h.state().canvas.context_menu_open, "menu open");
+    pick(&mut h, &["Paste"]);
+    steps(&mut h, 3);
+    assert_eq!(h.state().session.doc.body[0].as_para().unwrap().plain_text(), "Hello pasted text");
+}
+
+/// Mouse-wheel notches scroll by WordCraft's document line distance (`NOTCH_PX`, 56 pt at 100%)
+/// rather than a smaller default, and rapid flick notches accelerate when animations are
+/// enabled (#8840).
+#[test]
+fn mouse_wheel_notch_scrolls_document_line_distance_and_accelerates_on_flick() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "lorem ipsum dolor sit amet consectetur ".repeat(2000)})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    a.ui.animations = crate::theme::Animations::Off;
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1280.0, 800.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 4);
+    let center = h.state().canvas.canvas_rect.expect("the canvas laid out").center();
+    let notch = crate::scroll::notch_px(h.state().canvas.scale / PX_PER_PT);
+    let wheel = || egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, -1.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    };
+
+    // With animations off, one notch jumps the full document line distance in a single frame.
+    h.event(egui::Event::PointerMoved(center));
+    h.step();
+    let start_y = h.state().canvas.scroll_offset.y;
+    h.event(wheel());
+    h.step();
+    let one_notch = h.state().canvas.scroll_offset.y - start_y;
+    assert!((one_notch - notch).abs() < 2.0, "one mouse-wheel notch should scroll ~{notch} pt, got {one_notch}");
+
+    // With animations on, a single notch eases to the same distance, and a rapid flick accelerates past it.
+    h.state_mut().ui.animations = crate::theme::Animations::On;
+    h.state_mut().canvas.scroll_offset.y = 0.0;
+    steps(&mut h, 4);
+    let eased_start = h.state().canvas.scroll_offset.y;
+    h.event(wheel());
+    steps(&mut h, 30);
+    let eased_notch = h.state().canvas.scroll_offset.y - eased_start;
+    assert!((eased_notch - notch).abs() < 2.0, "an eased notch should settle at ~{notch} pt, got {eased_notch}");
+
+    h.state_mut().canvas.scroll_offset.y = 0.0;
+    steps(&mut h, 30);
+    let flick_start = h.state().canvas.scroll_offset.y;
+    for _ in 0..5 {
+        h.event(wheel());
+        h.step();
+    }
+    steps(&mut h, 40);
+    let flicked = h.state().canvas.scroll_offset.y - flick_start;
+    assert!(flicked > 5.0 * eased_notch, "a rapid 5-notch flick ({flicked}) should accelerate past 5 single notches ({})", 5.0 * eased_notch);
+}

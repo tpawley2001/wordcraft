@@ -835,6 +835,17 @@ fn skip_equation_or_outline(app: &mut WordApp, pointer: &PagePointer<'_>) -> boo
     false
 }
 
+/// Whether Ctrl/⌘ is held with the pointer over a link on the page (`p`, screen point), where
+/// Word shows the pointing hand since a click there follows the link (#8975).
+pub(super) fn ctrl_over_link(app: &WordApp, ui: &Ui, layout: &DocLayout, rects: &[Rect], bands: &[(f32, f32)], scale: f32, p: Pos2) -> bool {
+    if !ui.input(|i| i.modifiers.command) {
+        return false;
+    }
+    let Some((page, x, y)) = page_at(rects, bands, layout, scale, p) else { return false };
+    let story = pointer_story(app, layout, page, x, y, app.session.sel.focus.story);
+    layout.hit_with(page, x, y, story, app.canvas.straight_box).is_some_and(|pos| link_under(app, layout, page, x, y, &pos).is_some())
+}
+
 fn show_hover_link(app: &WordApp, pointer: &PagePointer<'_>) {
     let PagePointer { ui, resp, layout, rects, scale, p, page, x, y, story, .. } = pointer;
     // Hover a link: show its target, unless the context menu is opening or open: a tooltip draws

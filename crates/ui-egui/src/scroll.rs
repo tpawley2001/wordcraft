@@ -6,7 +6,8 @@
 //! - touchpad (pixel) deltas move the page 1:1, with no animation;
 //! - after a touchpad flick the page coasts and slows down ([`Momentum`]), on platforms whose
 //!   system doesn't already send momentum events (not macOS, Windows or the web);
-//! - a mouse-wheel notch scrolls about three text lines and eases in over ~0.1 s, like egui.
+//! - a mouse-wheel notch scrolls about three text lines and eases in over ~0.1 s, like egui; the
+//!   notches of a quick spin scroll further each, up to two notches' worth (#8840).
 //!
 //! With animation effects off ([`crate::theme::Animations`]) nothing eases: a notch scrolls the
 //! page its whole distance at once, and so do egui's own scroll areas ([`unsmoothed_scroll`]).
@@ -177,6 +178,13 @@ const ZOOM_STEP: f32 = 0.1;
 const ZOOM_STEP_IDLE: f64 = 0.75;
 /// Most zoom steps taken from one frame's input (the zoom itself is clamped to 10–500%).
 const MAX_ZOOM_STEPS: f32 = 64.0;
+/// A wheel notch that turns while more than this share of the last one is still easing in is part
+/// of a quick spin (#8840).
+const SPIN_LEFT: f32 = 0.25;
+/// Each further notch of a quick spin scrolls this much more of a notch than the one before…
+const SPIN_GAIN: f32 = 0.25;
+/// …up to this many notches' worth for one notch.
+const SPIN_MAX: f32 = 2.0;
 
 /// Kinetic scrolling for touchpads: tracks the scroll velocity while the fingers move and keeps
 /// scrolling with exponentially decaying speed after they lift. Time-based, so frame-rate
@@ -277,6 +285,8 @@ pub struct CanvasScroll {
     momentum: Momentum,
     /// Wheel distance still to scroll, eased out over a few frames.
     pending: Vec2,
+    /// Notches of the current quick spin after its first: each scrolls further (#8840).
+    spin: u32,
     /// Ctrl/⌘+wheel zoom not yet applied (natural logarithm, less than a [`ZOOM_STEP`]), and the
     /// input time it last grew. Only used with animation effects off.
     zoom_pending: f32,
@@ -321,9 +331,14 @@ impl CanvasScroll {
                         MouseWheelUnit::Point => self.pending += d,
                         // Whole notches ease in; fractional ones (X11/Windows touchpads, free-spinning
                         // wheels) are already smooth.
+                        // A quick spin speeds up (eased scrolling only): a notch turned while the
+                        // last one in the same direction is still easing in goes further (#8840).
                         MouseWheelUnit::Line if d.x.fract() == 0.0 && d.y.fract() == 0.0 => {
                             stop = true;
-                            self.pending += d * line;
+                            let spinning = animate && self.pending.dot(d) > 0.0 && self.pending.length() >= line * SPIN_LEFT;
+                            self.spin = if spinning { self.spin.saturating_add(1) } else { 0 };
+                            let gain = (1.0 + SPIN_GAIN * self.spin as f32).min(SPIN_MAX);
+                            self.pending += d * line * gain;
                         }
                         MouseWheelUnit::Line => now += d * line,
                         MouseWheelUnit::Page => self.pending += d * page,
@@ -374,6 +389,7 @@ impl CanvasScroll {
     pub fn hit_edge(&mut self) {
         self.momentum.cancel();
         self.pending = Vec2::ZERO;
+        self.spin = 0;
     }
 
     /// A zoom took over the wheel: drop any coast or queued notches so they don't scroll the page
