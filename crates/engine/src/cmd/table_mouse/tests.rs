@@ -549,8 +549,13 @@ fn a_nested_tables_column_fits_within_a_right_to_left_cell() {
     let b1 = rect(&mut s, &inner, 1);
     let text_right = host.right() - 2.0;
     assert!((b1.right() - text_right).abs() < 0.5, "the table fills its cell's text up to its right margin: {b1:?}, {text_right}");
+    // As in the left-to-right test above, the table around it is narrowed by the outer halves of
+    // its borders once the text fills it; mirrored, its start (right) edge stays where it was.
     let host1 = rect(&mut s, &outer, 0);
-    assert_eq!((host1.x, host1.w), (host.x, host.w), "the table around it keeps its columns");
+    assert!(
+        (host1.right() - host.right()).abs() < 0.01 && (host1.w - host.w).abs() < 0.5,
+        "the table around it keeps its columns: {host:?}, then {host1:?}"
+    );
 }
 
 /// Pasting formatting onto a selected column leaves its text (it used to clear it).
