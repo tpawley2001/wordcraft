@@ -193,11 +193,20 @@ fn picture_targets(s: &Session) -> Vec<Pos> {
     out
 }
 
+/// Picture Format commands that format every selected picture: on when any object in the
+/// selection or added to it is a picture, even when a shape was clicked first (#9158).
+pub(super) fn has_any_picture(s: &Session) -> Option<&'static str> {
+    if picture_targets(s).is_empty() { Some("select a picture first") } else { None }
+}
+
 /// Runs a one-picture command on each selected picture in turn (several selected with Shift or
 /// Ctrl+click, #8832), one undo step. The selection is as it was afterwards.
 pub(super) fn each_picture(s: &mut Session, run: impl Fn(&mut Session) -> CmdResult) -> CmdResult {
     let picks = picture_targets(s);
-    if picks.len() < 2 {
+    // One picture that is the main selected object (or none at all, for the command's own
+    // refusal): run it as it is. A shape clicked first with one picture added formats that
+    // picture, not the shape (#9158).
+    if picks.len() < 2 && (picks.is_empty() || matches!(selected(s), Some((_, InlineObject::Image { .. })))) {
         return run(s);
     }
     let (sel, also) = (s.sel.clone(), s.also_selected.clone());
@@ -319,7 +328,7 @@ pub struct PictureLook {
 /// under them (effect, then style, then border).
 pub(super) fn relook(s: &mut Session, change: impl FnOnce(&mut PictureLook)) -> CmdResult {
     let (_, o) = selected(s).ok_or_else(|| CmdError::Disabled("no picture".into()))?;
-    let InlineObject::Image { media, .. } = o else { return Err(CmdError::Disabled("not a picture".into())) };
+    let InlineObject::Image { media, w: shown, .. } = o else { return Err(CmdError::Disabled("not a picture".into())) };
     let cur = s.doc.media.get(&media).cloned();
     let mut look = s
         .picture_looks
@@ -352,6 +361,7 @@ pub(super) fn relook(s: &mut Session, change: impl FnOnce(&mut PictureLook)) -> 
                 img = picture_style(img, st)?;
             }
             if let Some((c, w)) = l.border {
+                let w = border_width_in_bitmap(w, img.width(), shown);
                 img = frame(img, w, [c.0, c.1, c.2, 255])?;
             }
             Ok(img)
@@ -363,6 +373,23 @@ pub(super) fn relook(s: &mut Session, change: impl FnOnce(&mut PictureLook)) -> 
         s.picture_looks.insert(media, PictureLook { drawn, ..look });
     }
     Ok(out)
+}
+
+/// The border, in the bitmap's own pixels, that shows `width` px wide (at 96 ppi) round a
+/// `bitmap_w` pixel wide bitmap drawn `shown` pt wide once the border has grown it. Pictures shown
+/// at different scales then get borders of the same width: a photo shown much smaller than its
+/// pixels doesn't get one thinner than a screen pixel (#9230).
+fn border_width_in_bitmap(width: u32, bitmap_w: u32, shown: f32) -> u32 {
+    let shown_px = shown / 0.75;
+    let t = width as f32;
+    if !shown_px.is_finite() || shown_px <= 0.0 || bitmap_w == 0 {
+        return width;
+    }
+    // b px of border round the bitmap show as b * shown / (bitmap + 2b): solve for `t` shown.
+    // A border wider than half the picture leaves a tenth of it, as a frame of its own.
+    let room = (shown_px - 2.0 * t).max(shown_px / 10.0);
+    // Saturating: `frame` refuses a border too large to draw.
+    (t * bitmap_w as f32 / room).round().max(1.0) as u32
 }
 
 fn artistic_effect(img: image::DynamicImage, effect: &str) -> image::DynamicImage {
