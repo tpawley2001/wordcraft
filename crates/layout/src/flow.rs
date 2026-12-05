@@ -2,15 +2,15 @@ use super::boxes::{Edges, frame_float, joined, push_para};
 use super::cache::has_page_number_fields;
 use super::ctx::Ctx;
 use super::floats::{
-    FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting, float_rect, floating,
-    goes_with_mark, late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past, wrap_area,
+    AnchoredFloat, FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting, float_rect,
+    floating, goes_with_mark, late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past, wrap_area,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
 use super::page::{BreakSpot, PageBuilder, PageFrame, even_gutter_sect, item_bottom};
 use super::placed::Placed;
 use super::{
-    Arc, Block, Counters, Document, HashMap, InlineObject, Level, LineEnd, Page, ParaLayout, Paragraph, Path, Rect, StoryRef, TextDirection,
-    ViewMode, Wrap, WrapText, outline, para,
+    Arc, Block, Counters, Document, HashMap, InlineObject, Level, LineEnd, Page, ParaLayout, Paragraph, Path, StoryRef, TextDirection, ViewMode,
+    Wrap, WrapText, outline, para,
 };
 #[cfg(test)]
 use crate::{WIDTH_RELAYS, WRAP_RELAYS};
@@ -340,7 +340,7 @@ struct Flow<'a> {
     excl_mark: usize,
     /// Where its automatic equation numbers start: each layout of it again counts from here.
     eq_start: u32,
-    float_rects: HashMap<usize, Rect>,
+    float_rects: HashMap<usize, AnchoredFloat>,
     pl: Arc<ParaLayout>,
     rel: Vec<para::Exclusion>,
     /// The page its fields were laid out for, and the width (of the column its lines from `l0` are
@@ -2585,7 +2585,13 @@ mod tests {
             pb.cap_columns();
             // A preceding floating object leaves a narrow strip of the first column, but does
             // not occupy the second column. The same kept paragraph fits there in one line.
-            pb.excl.push((Rect::new(pb.col_x(), top, pb.col_w() - 26.0, 100.0), false, None, WrapText::BothSides, crate::floats::AreaKind::Object));
+            pb.excl.push((
+                crate::Rect::new(pb.col_x(), top, pb.col_w() - 26.0, 100.0),
+                false,
+                None,
+                WrapText::BothSides,
+                crate::floats::AreaKind::Object,
+            ));
             place_para_in_flow(ctx, pb, p, 0, top);
 
             assert_eq!(pb.pages.len(), 1, "a fitting candidate kept the balance attempt on its page");
