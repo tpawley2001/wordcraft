@@ -674,11 +674,11 @@ pub fn autofit_widths(cols: &[(f32, f32)], avail: f32) -> Vec<f32> {
     cols.iter().map(|c| c.0 + (c.1 - c.0) * k).collect()
 }
 
-/// How far an older-mode document (compatibility mode below 15) moves a table out past its
-/// indent: the table's default left cell margin (`w:tblCellMar`, else its style's, else Word's),
-/// so text in cells using it lines up with the text around the table. A first cell with its own
-/// margin (`w:tcMar`) doesn't change it: Word keeps the table where it is and insets that cell's
-/// text by its own margin (#3407).
+/// How far an older-mode document (compatibility mode below 15) moves a floating table out past
+/// its offset: the table's default left cell margin (`w:tblCellMar`, else its style's, else
+/// Word's), so text in cells using it lines up with the offset. An inline table moves out by its
+/// first cell's own margin instead (`table_frame`, #6973); a floating one with a first cell
+/// margin of its own was not measured.
 ///
 /// A first cell's start border wider than twice that margin moves it out by half that border
 /// instead, so the text it keeps clear of the border still lines up (measured in Word for Windows,
@@ -1273,17 +1273,20 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
         // right of its cell's text in mode 14 and in mode 15, whatever its own margins.
         // With spacing between cells the table's border stands inside its edge (`spaced_x`).
         indent + start_half
-    } else if legacy_pct_measured(ctx, story, t, depth) {
-        // A percentage-width table whose base counts the first cell's own left margin moves out
-        // by that margin, as measured with `legacy_pct_margins`.
+    } else if t.props.float.is_some() || rtl {
+        // A floating or right-to-left table moves out by the table's default left cell margin
+        // (not measured with a first cell's own). Half a thicker start border instead, as the
+        // text keeps clear of it ([`first_cell_left_inset`]).
+        indent - side_inset(margins_def[1], legacy_start_border(t, style, &tborders))
+    } else {
+        // Otherwise by the first cell's own left margin (`w:tcMar`, else the table's default),
+        // so with an indent the first cell's text is at the margin plus that indent whatever the
+        // margins (Word, modes 11, 12 and 14, #6973). A file without Normal Table behind the
+        // table has the indent that cancels this margin from the reader, so its edge is at the
+        // margin. A percentage-width table's base counts the same margin ([`legacy_pct_margins`]).
         // Half a thicker start border instead keeps that text clear of it ([`text_insets`]).
         let own = first_cell.map_or(margins_def, |c| c.props.resolved_margins(margins_def))[1];
         indent - side_inset(side_margin(own), legacy_start_border(t, style, &tborders))
-    } else {
-        // Otherwise by the table's default left cell margin: a first cell's own margin (`w:tcMar`)
-        // insets its text only (#3407). Half a thicker start border instead, as the text keeps
-        // clear of it ([`first_cell_left_inset`]).
-        indent - side_inset(margins_def[1], legacy_start_border(t, style, &tborders))
     };
     // The reading view fits the table into what the start offset leaves of the column, mirrored
     // or not (#7988). It keeps at least half the fitted width, so the position clamp below pulls

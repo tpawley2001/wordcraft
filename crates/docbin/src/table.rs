@@ -538,7 +538,10 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
     // 5.4 pt that a table without margins gets in a .docx).
     let gap_half = gap_half.or(if r.edges.is_empty() { None } else { Some(0) });
     r.cell_margins = cell_margins(padding, gap_half);
-    r.indent = edge0.and_then(|e| row_indent(e, gap_half, r.cell_margins));
+    // The first cell's own left padding, where it has one, is the margin its text starts past.
+    let first_left = r.cell_padding.iter().find(|(k, _)| *k == 0).and_then(|(_, sides)| sides[1]);
+    let left = first_left.or(r.cell_margins.map(|m| m[1]));
+    r.indent = edge0.and_then(|e| row_indent(e, gap_half, left));
     r.cant_split = cant_split(prc.unwrap_or(papx), version);
     r
 }
@@ -570,15 +573,15 @@ fn cant_split(grpprl: &[u8], version: u16) -> bool {
 }
 
 /// The table indent a row says, in points: where the first cell's text starts (Word 97-2003
-/// compatibility, which every `.doc` is in), the first cell's edge plus the table's default
-/// left cell margin. `None` within half a twip of the margin: an ordinary table.
-fn row_indent(edge0: Edge0, gap_half: Option<i16>, margins: Option<[f32; 4]>) -> Option<f32> {
+/// compatibility, which every `.doc` is in), the first cell's edge plus its left margin `left`
+/// (its own padding, else the table's default), the margin the layout moves the table out by.
+/// `None` within half a twip of the margin: an ordinary table.
+fn row_indent(edge0: Edge0, gap_half: Option<i16>, left: Option<f32>) -> Option<f32> {
     let edge = match edge0 {
         Edge0::Center(c) => i32::from(c),
         Edge0::DxaLeft(l) => i32::from(l) - i32::from(gap_half.unwrap_or(0)),
     };
-    let left = margins.map_or(0.0, |m| m[1]);
-    let indent = (edge as f32 / 20.0 + left).clamp(-1584.0, 1584.0);
+    let indent = (edge as f32 / 20.0 + left.unwrap_or(0.0)).clamp(-1584.0, 1584.0);
     (indent.abs() >= 0.025).then_some(indent)
 }
 

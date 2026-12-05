@@ -410,14 +410,16 @@ were not reference-tested here. This closes one compatibility-option gap, not ta
 
 Below compatibility mode 15 (and in a .docx without `settings.xml`), a start-aligned table moves
 out past its indent so cell text lines up with the surrounding text. The distance is the table's
-default left cell margin (`w:tblCellMar`, else the table style's, else Word's 5.4 pt), not the
-first cell's own `w:tcMar` (#3407). A table with `w:tblCellMar` left/right 0 and every cell given
+first cell's own left margin (`w:tcMar`, else the table's `w:tblCellMar`, else the style's, else
+Word's 5.4 pt), so with an indent the first cell's text is at the margin plus that indent (#6973,
+Word's PDFs in modes 11, 12 and 14; `legacy_first_cell_margin` in the engine tests); a table with
+no Normal Table behind it gets the indent that cancels it from the docx reader (#3407). A table with `w:tblCellMar` left/right 0 and every cell given
 144 twips keeps its edge on the page margin and its first-column text 7.2 pt in: the reporter's
 file measures x = 63.9 pt in Word's PDF and in WordCraft's (56.7 pt before). Mode 15 doesn't
 outdent and is unchanged. Measured in Word on a fixed two-column Arial table with `w:tblCellMar`
 left/right 0: the first cell's text is 7.2 pt right of the body text in mode 14 and in mode 15 with a
 144-twip `w:tcMar`, and level with it in mode 14 without one. Tests:
-`legacy_table_outdent_ignores_the_first_cells_own_margin`, `legacy_table_outdent_word_measurements`.
+`legacy_table_outdent_is_the_first_cells_own_margin`, `legacy_table_outdent_word_measurements`.
 A percentage-width table in the cases `legacy_pct_margins` measured (top-level, start-aligned, up
 to 100%) still counts the first and last cells' own margins in its width and moves out by the first
 cell's own left margin, as those measurements showed. Per-cell
@@ -588,6 +590,7 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+| 2026-12-04 | trivial | Before Word 2013 layout (modes 11, 12 and 14) a top-level table stands out by its first cell's own left margin (`w:tcMar`), not the table's default, so its first cell's text is at the margin plus its indent whatever the margins, as Word's PDFs of 13 tables show (#6973); a `.doc` table's indent counts its first cell's own padding, so its edge stays put. Mode 15 unchanged. Readiness estimates unchanged |
 | 2026-12-04 | trivial | P1468: tests for a continuous section with a different first page: its first-page header or footer is shown on no page, also when its first paragraph runs over onto the next page, and header and footer tables on its second page are its default ones (the behaviour came with P0397; from storytold/wordcraft#8569, #8580) |
 | 2026-12-01 | trivial | Yu Mincho and Yu Gothic resolve to the installed faces under their other platform's names before later fallback candidates, and bold text takes the installed Bold of a family loaded only in part instead of a synthesised bold, as in Word. Readiness estimates unchanged (from storytold/wordcraft#6258, #7203) |
 | 2026-12-01 | trivial | In top-to-bottom text the characters whose Unicode vertical orientation (UAX #50, Unicode 18.0) is `U` or `Tu` stand upright: geometric shapes, miscellaneous symbols and dingbats, enclosed alphanumerics, number forms, letterlike symbols, ※ ‰ † ∞, emoji, Yi, Canadian syllabics and the rest of the property's upright ranges, taken from `VerticalOrientation.txt` instead of a hand list of East Asian blocks; the Latin-1 signs (§ © ® ± ¼ ½ ¾ × ÷) and private-use characters still turn with the line, and the full-width colon, semicolon, < = >, low line and macron, the double hyphen ゠ and the dashed overlines (`R`/`Tr`) now turn with it too (#6059, `layout::tests::vertical::upright_symbols_stand_upright_in_top_to_bottom_text`). An ideographic comma or full stop narrower than an em (a proportional font's) takes its own advance as its square when it ends its run, and moves to the square's upper right by half its advance and 0.05 em instead of 0.55 em, so it no longer overlaps its neighbours; a full-width one moves 0.55 em as before (#6060, `layout::tests::vertical::a_narrow_ideographic_comma_stays_in_its_own_square_in_vertical_text`) (from storytold/wordcraft#6103, #6313) |
