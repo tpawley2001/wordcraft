@@ -15465,6 +15465,106 @@ fn balanced_columns_keep_a_continued_tail_row_together() {
     assert_eq!(para_boxes(&l)[filler + 1].0, 1, "Q on page 2");
 }
 
+/// A three-column section continued from a full page, as in [`continued_tail_doc`] (exact `line`
+/// pt lines): a page of filler lines, then P (`p_lines` lines beginning at the foot of page 1,
+/// kept with the next as `keep`), then Q (`q_lines` lines). With `p_closes`, P ends the three-column section and Q starts the next
+/// one; otherwise Q ends it and a paragraph "After" starts the next. `spacing`: P's space after
+/// and Q's space before, both with contextual spacing (one style).
+fn kept_tail_doc(line: f32, p_lines: usize, q_lines: usize, p_closes: bool, keep: bool, spacing: Option<f32>) -> (Document, usize) {
+    use wordcraft_doc::props::LineSpacing;
+    use wordcraft_doc::section::{SectionProps, SectionStart};
+    let lb = wordcraft_doc::para::LINE_BREAK;
+    // Three full columns of 648 pt (Letter, 1 in margins) less three lines, where P begins.
+    let filler = 3 * (648.0 / line).floor() as usize - 3;
+    let mut text: Vec<String> = (0..filler).map(|i| format!("F{i}")).collect();
+    text.push("P1".into());
+    text.push("Q1".into());
+    if !p_closes {
+        text.push("After".into());
+    }
+    let mut d = Document::from_text(&text.join("\n"));
+    for block in &mut d.body {
+        if let Block::Para(para) = Arc::make_mut(block) {
+            para.props.line_spacing = Some(LineSpacing::Exactly(line));
+            para.props.space_before = Some(0.0);
+            para.props.space_after = Some(0.0);
+        }
+    }
+    let more = |c: char, n: usize| (2..=n).map(|i| format!("{lb}{c}{i}")).collect::<String>();
+    d.para_mut(StoryRef::Body, &Path::top(filler + 1)).unwrap().insert_text(2, &more('Q', q_lines), &Default::default()).unwrap();
+    let p = d.para_mut(StoryRef::Body, &Path::top(filler)).unwrap();
+    p.insert_text(2, &more('P', p_lines), &Default::default()).unwrap();
+    p.props.keep_next = Some(keep);
+    if let Some(s) = spacing {
+        p.props.space_after = Some(s);
+        p.props.contextual_spacing = Some(true);
+        let q = d.para_mut(StoryRef::Body, &Path::top(filler + 1)).unwrap();
+        q.props.space_before = Some(s);
+        q.props.contextual_spacing = Some(true);
+    }
+    let mut s = SectionProps::default();
+    s.columns.count = 3;
+    let closing = if p_closes { filler } else { filler + 1 };
+    d.para_mut(StoryRef::Body, &Path::top(closing)).unwrap().section = Some(Box::new(s));
+    d.last_section.start = SectionStart::Continuous;
+    (d, filler)
+}
+
+/// #9206: keep with next of the paragraph closing a balanced section asks for no room for the
+/// next section's first paragraph, which starts full width below the columns, never in P's
+/// column. P's tail of nine lines stays 3/3/3, and Q starts where it does without the keep.
+#[test]
+fn balanced_section_last_keep_with_next_paragraph_does_not_reserve_room_for_the_next_section() {
+    crate::test_fonts();
+    let shape = |keep: bool| {
+        let (d, filler) = kept_tail_doc(14.0, 12, 1, true, keep, None);
+        let l = lay(&d);
+        let pieces = pieces_of(&l, filler);
+        let q = para_boxes(&l)[filler + 1];
+        (pieces, q)
+    };
+    let (kept, q_kept) = shape(true);
+    let (free, q_free) = shape(false);
+    assert_eq!(kept.first().map(|p| (p.0, p.3)), Some((0, 3)), "P begins on page 1 with three lines: {kept:?}");
+    let tail = |v: &[(usize, f32, f32, usize)]| v.iter().filter(|p| p.0 == 1).map(|p| p.3).collect::<Vec<_>>();
+    assert_eq!(tail(&free), vec![3, 3, 3], "without the keep the tail is balanced: {free:?}");
+    assert_eq!(tail(&kept), tail(&free), "the keep leaves the balance alone: {kept:?} {free:?}");
+    assert_eq!(q_kept.0, 1, "Q on page 2: {q_kept:?}");
+    assert!((q_kept.2 - q_free.2).abs() < 0.5, "Q at the same height with and without the keep: {q_kept:?} {q_free:?}");
+    let tail_bottom = kept.iter().filter(|p| p.0 == 1).map(|p| p.2 + 14.0 * p.3 as f32).fold(0.0f32, f32::max);
+    assert!(q_kept.2 >= tail_bottom - 0.5, "Q below the columns: {q_kept:?} {kept:?}");
+}
+
+/// #9208: with contextual spacing between P and Q (one style), the space after P and before Q
+/// is dropped; the room the continued tail of P asks for Q's start counts the gap as placement
+/// leaves it (none), once. The columns come out as when P and Q have no spacing at all, and Q
+/// starts right under P's last line.
+#[test]
+fn balanced_columns_keep_with_next_counts_contextual_spacing_once() {
+    crate::test_fonts();
+    // Lines shorter than the 12 pt dropped, so counting it shows as a line moving.
+    const LINE: f32 = 10.0;
+    for (p_lines, q_lines) in (4..=12).flat_map(|p| (1..=6).map(move |q| (p, q))) {
+        let shape = |spacing: Option<f32>| {
+            let (d, filler) = kept_tail_doc(LINE, p_lines, q_lines, false, true, spacing);
+            let l = lay(&d);
+            (pieces_of(&l, filler), pieces_of(&l, filler + 1), para_boxes(&l)[filler + 2])
+        };
+        let (p, q, after) = shape(Some(12.0));
+        let (p0, q0, after0) = shape(None);
+        let same = |a: &[(usize, f32, f32, usize)], b: &[(usize, f32, f32, usize)]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && a.3 == b.3 && (a.1 - b.1).abs() < 0.5 && (a.2 - b.2).abs() < 0.5)
+        };
+        assert!(same(&p, &p0) && same(&q, &q0), "P of {p_lines}, Q of {q_lines}: as without spacing: P {p:?} Q {q:?}, plain P {p0:?} Q {q0:?}");
+        assert!((after.2 - after0.2).abs() < 0.5, "P of {p_lines}, Q of {q_lines}: next section at the same height: {after:?} {after0:?}");
+        // Q's first line right under P's last, the gap dropped.
+        let (Some(last), Some(first)) = (p.last(), q.first()) else { panic!("P and Q placed: {p:?} {q:?}") };
+        if (last.0, (last.1 - first.1).abs() < 0.5) == (first.0, true) {
+            assert!((first.2 - (last.2 + LINE * last.3 as f32)).abs() < 0.5, "P of {p_lines}, Q of {q_lines}: right under P: {p:?} {q:?}");
+        }
+    }
+}
+
 #[test]
 fn columns_before_a_page_break_or_a_column_break_are_not_balanced() {
     crate::test_fonts();
