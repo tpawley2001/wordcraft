@@ -314,6 +314,7 @@ mod table_field_autofit;
 mod table_hanging;
 mod table_no_wrap;
 mod tall_footer_leading;
+mod tb_own_pictures;
 mod times_twin_fallback;
 mod top_bottom_anchor_split;
 mod top_bottom_mark;
