@@ -107,6 +107,12 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             app,
             crate::widgets::MenuButtonOptions::new("picture", Some("Border"), "Picture border", true, "picture.border"),
             |ui, app| {
+                // As Word's Picture Border: No Outline, the colours, then the weights, which keep
+                // the colour (#9231).
+                mi(ui, app, "No Outline", "picture.border", json!({"color": null}));
+                let theme = app.session.doc.settings.theme_colors.clone();
+                crate::colors::menu(ui, app, &theme, Target::cmd("picture.border"));
+                ui.separator();
                 for (l, w) in [("Thin", 2), ("Medium", 4), ("Thick", 8)] {
                     mi(ui, app, l, "picture.border", json!({"width": w}));
                 }

@@ -254,6 +254,7 @@ can be used without committing Word output.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-05 | trivial | Pictures, shapes, text boxes: Picture Format › Picture Border offers No Outline and the colour palette (More Colors… included), and a new weight keeps the border's colour and a new colour its width, as in Word (#9231); no Dashes or point weights yet; no percentage change |
 | 2026-12-04 | trivial | P1471: Review: Accept/Reject All remove a trailing paragraph whose mark resolves to removal and put the caret before it (#3750, #8500); Tracked Changes protection refuses Accept and Next and Reject and Next, which are bindable commands (`review.acceptAndNext`, `review.rejectAndNext`); a failed command between a tracked cut and its paste keeps the move (#8332). Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1148: Manage Styles opens with the caret paragraph style selected; an optional `style` name or id overrides it, and linked character styles select their paragraph entry (#7950). The selected row scrolls into view once. Readiness estimates unchanged. |
 | 2026-11-23 | trivial | P1051: charts row: Insert › Chart and Change Chart Type add 100% stacked column and bar, stacked and 100% stacked line and area, and radar charts; no percentage change |
