@@ -1184,7 +1184,13 @@ impl<'a> Flow<'a> {
         if l0 == 0 || fit.l1 < n || fit.forced.is_some() || !rp.keep_next || !balancing || pb.web {
             return fit.l1;
         }
-        if ctx.next_shown(self.block).and_then(|b| ctx.doc.body.get(b)).is_none() {
+        let Some(next) = ctx.next_shown(self.block).filter(|b| ctx.doc.body.get(*b).is_some()) else { return fit.l1 };
+        // The paragraph closing a section (or one whose next shown block is past a section's end,
+        // what collapsed headings hide between them): the next paragraph starts below the
+        // balanced columns, full width, never in this column, so it asks for no room here
+        // (#9206).
+        let closes_section = (self.block..next).filter_map(|b| ctx.doc.body.get(b)).any(|b| b.as_para().is_some_and(|p| p.section.is_some()));
+        if closes_section {
             return fit.l1;
         }
         let (Some(first), Some(last)) = (self.pl.lines.get(l0), self.pl.lines.last()) else { return fit.l1 };
