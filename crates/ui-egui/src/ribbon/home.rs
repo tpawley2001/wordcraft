@@ -118,6 +118,8 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         app.run("font.loadSystem", json!({}))
                     } else {
                         let f = app.previews.font_stored(&f);
+                        // Applied, the keyboard goes back to the page, as in Word (#9233).
+                        app.canvas.want_focus = true;
                         app.run("format.font", json!({"name": f}))
                     };
                 }
@@ -127,6 +129,9 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                 if let Some(v) = crate::widgets::combo_hint(ui, "size", 52.0, &size, &sizes, None, tl!("Font Size"))
                     && let Some(x) = crate::font_sizes::parse(&v, lang)
                 {
+                    // Applied, the keyboard goes back to the page, so the wheel scrolls the page
+                    // instead of stepping the size and typing reaches the document (#9233).
+                    app.canvas.want_focus = true;
                     let _ = app.run("format.size", json!({"size": x}));
                 }
                 ui.add_space(3.0);
