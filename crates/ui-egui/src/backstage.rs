@@ -434,8 +434,8 @@ fn new_page(app: &mut WordApp, ui: &mut Ui) {
     }
     ui.add_space(18.0);
     let found = matching_templates(&query);
-    let (folder, personal) = personal_templates(app, ui);
-    let personal_found = matching_personal(&query, &personal);
+    let (folder, mut personal) = personal_templates(app, ui);
+    let mut personal_found = matching_personal(&query, &personal);
     if found.is_empty() && personal_found.is_empty() {
         ui.label(egui::RichText::new(tl!("No templates match your search.")).color(t.text_dim));
         return;
@@ -454,13 +454,20 @@ fn new_page(app: &mut WordApp, ui: &mut Ui) {
         return;
     }
     ui.add_space(24.0);
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(tl!("Personal")).font(semibold(16.0)));
-        ui.add_space(8.0);
-        if ui.small_button(tl!("Refresh")).on_hover_text(folder.to_string_lossy()).clicked() {
-            refresh_personal_templates(ui.ctx());
-        }
-    });
+    let refreshed = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new(tl!("Personal")).font(semibold(16.0)));
+            ui.add_space(8.0);
+            ui.small_button(tl!("Refresh")).on_hover_text(folder.to_string_lossy()).clicked()
+        })
+        .inner;
+    if refreshed {
+        // The tiles below show the folder as it is now: a stale listing would render each preview
+        // once more for its old modified time.
+        refresh_personal_templates(ui.ctx());
+        personal = personal_templates(app, ui).1;
+        personal_found = matching_personal(&query, &personal);
+    }
     ui.add_space(8.0);
     let error = ui.ctx().data(|d| d.get_temp::<String>(personal_error_id())).unwrap_or_default();
     if !error.is_empty() {
