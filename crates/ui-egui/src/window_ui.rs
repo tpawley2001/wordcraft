@@ -224,6 +224,7 @@ impl WordApp {
             applied_animations: _,
             frame_ms: _,
             quit_requested: _,
+            quit_recheck: _,
             autosave: _,
             zotero: _,
             ctx: _,

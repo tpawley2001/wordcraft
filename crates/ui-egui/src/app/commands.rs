@@ -55,6 +55,12 @@ impl WordApp {
     }
 
     fn run_command(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        // The app menu's Quit (⌘Q): asks about each unsaved document, as the Dock's Quit does. A script's
+        // `ui.quit` goes through `execute` and never prompts (#8793).
+        if id == "ui.quit" {
+            self.clear_command_targets(id);
+            return Ok(json!({"quit": self.quit()}));
+        }
         // Ctrl+Y keeps Redo in the source editor; an empty document has no action to repeat.
         // The engine still reports unavailable Repeat to programmatic callers.
         if id == "edit.repeatOrRedo" {
@@ -1167,8 +1173,16 @@ impl WordApp {
                 };
                 return Some(self.answer_save_changes(choice));
             }
-            // The app menu's Quit (⌘Q): asks about each unsaved document, as the Dock's Quit does.
-            "ui.quit" => json!({"quit": self.quit()}),
+            // Programmatic calls (`execute`, control channel, MCP) never open the Save prompt:
+            // unsaved work needs `{"force": true}`, as `app.quit` does (#8709, #8793).
+            // The app menu's Quit (⌘Q) runs through `WordApp::run`, which calls `self.quit()`.
+            "ui.quit" => {
+                if let Some(e) = crate::control::quit_refused(self, p) {
+                    return Some(Err(e.into()));
+                }
+                self.quit_requested = true;
+                json!({"quit": true})
+            }
             "ui.openFileDialog" => {
                 self.open_dialog();
                 json!({})

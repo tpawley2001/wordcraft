@@ -307,7 +307,8 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         mi(ui, app, "Define New Multilevel List…", "list.define", json!({}));
                         ui.separator();
                         for lv in 0..5u64 {
-                            mi(ui, app, &format!("Change to Level {}", lv + 1), "para.listLevel", json!({"level": lv}));
+                            let label = crate::i18n::fmt(tl!("Change to Level {n}"), &[("n", &(lv + 1).to_string())]);
+                            mi_text(ui, app, &label, "para.listLevel", json!({"level": lv}));
                         }
                     },
                 );
