@@ -1484,12 +1484,11 @@ fn replace_match(s: &mut Session, a: Pos, b: Pos, with: &str, rf: Option<&crate:
     Ok(())
 }
 
-/// The stories Replace All covers, as in Word: the main text, then headers, footers, footnotes,
-/// endnotes and text boxes. Comments keep their words.
+/// The stories Replace All covers, as in Word: the main text, then the headers, footers,
+/// footnotes, endnotes and text boxes the document shows. Hidden stories (a removed header, a
+/// deleted note's text) and comments keep their words.
 fn replace_stories(s: &Session) -> Vec<StoryRef> {
-    use wordcraft_doc::PartKind;
-    let parts = s.doc.parts.iter().filter(|(_, p)| !matches!(p.kind, PartKind::Comment)).map(|(id, _)| StoryRef::Part(*id));
-    std::iter::once(StoryRef::Body).chain(parts).collect()
+    s.doc.shown_stories()
 }
 
 /// Every match in every story replaced (wherever the caret is), last first so earlier positions
@@ -1502,12 +1501,18 @@ fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
     let rf = s.find.replace_format.clone();
     let mut found = Vec::new();
     let mut skipped = 0usize;
+    // A protected document only lets the editable regions change: matches elsewhere (in a header,
+    // say) stay as they are, so they don't make the whole command fail.
+    let editable = super::protect::editable_ranges(s);
     for story in replace_stories(s) {
         // Matches in fields' text are left as they are: replacing one would delete its field (#5552).
         // Matches already curled as the replacement would curl them are left and not counted (#7307).
-        let (results, in_fields): (Vec<Found>, Vec<Found>) =
+        let (mut results, in_fields): (Vec<Found>, Vec<Found>) =
             search_matches(s, story, true, true)?.into_iter().filter(|f| !f.keep).partition(|f| !f.field);
         skipped += in_fields.len();
+        if let Some(ranges) = &editable {
+            results.retain(|f| ranges.iter().any(|(from, to)| f.a.story == from.story && f.a >= *from && f.b <= *to));
+        }
         if results.is_empty() {
             continue;
         }
