@@ -822,9 +822,40 @@ fn anchor_floats_but(
     }
     // A wrapping object that pushed the first line down moves the floats measured from it (#6567).
     let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0));
+    let lead = if placing && lead > 0.0 { anchor_lead(ctx, pb, anchor, (lead, &areas), eq_start) } else { lead };
     let pushed = if placing && lead > 0.0 { replace_from_first_line(ctx, pb, anchor, lead, (&mut rects, &areas)) } else { HashMap::new() };
     let rects = rects.into_iter().map(|(oi, rect)| (oi, AnchoredFloat { rect, pushed_origin: pushed.get(&oi).copied() })).collect();
     (rects, pl, rel)
+}
+
+/// How far down the paragraph of [`anchor_floats`] starts, for the floats measured from it
+/// ([`replace_from_first_line`]): `lead`, how far its first line was pushed, unless the
+/// paragraph's own objects (wrap areas in `areas`) that start below its top pushed it. Those only
+/// push its lines past them; the paragraph still starts where the objects of other paragraphs
+/// (or its own reaching up over its top) leave it, and Word places its floats once from there
+/// (Word-measured: a picture hung above a paragraph whose own picture below pushes its line on
+/// stays above it, and the paragraph on its page). Laid out again without those areas to find
+/// it; `eq_start` is the equation number the paragraph's layouts count from.
+fn anchor_lead(ctx: &mut Ctx, pb: &PageBuilder, anchor: FloatAnchor, (lead, areas): (f32, &AreaSlots), eq_start: u32) -> f32 {
+    let FloatAnchor { p, y0, before, label, .. } = anchor;
+    // Only floats above the paragraph move with the lead.
+    if !p.objects.iter().filter_map(floating).any(|(_, _, f)| f.y < 0.0) {
+        return lead;
+    }
+    let below: Vec<usize> = areas.values().flatten().map(|(k, _)| *k).filter(|k| pb.excl.get(*k).is_some_and(|a| a.0.y > y0 + 0.01)).collect();
+    if below.is_empty() {
+        return lead;
+    }
+    let wraps = body_wraps(ctx, pb);
+    let off = wraps.len().saturating_sub(pb.excl.len());
+    let others: Vec<WrapArea> =
+        wraps.into_iter().enumerate().filter(|(i, _)| i.checked_sub(off).is_none_or(|k| !below.contains(&k))).map(|(_, a)| a).collect();
+    let rel = rel_exclusions(&others, pb.col_x(), y0, before);
+    let kept = ctx.eq_count;
+    ctx.eq_count = eq_start;
+    let pl = ctx.para_labelled(p, pb.col_w(), None, &rel, before, label.clone());
+    ctx.eq_count = kept;
+    pl.lines.first().map_or(0.0, |l| l.top.max(0.0)).min(lead)
 }
 
 /// Whether `float`, anchored in a body paragraph, is offset from its column (no alignment)
