@@ -1356,9 +1356,11 @@ pub(crate) fn float(ctx: &Ctx, t: &Table) -> Option<TableFloat> {
 /// edge is at the offset, moved in by half its left border, the indent ignored (measured in Word
 /// for Windows). The same goes before mode 15 for the offset of the text frame a table stands in:
 /// in Word for Windows' print of a framed table in mode 11 the first cell's text starts at the
-/// frame's offset, in mode 15 the table's border does.
+/// frame's offset, in mode 15 the table's border does. A right-to-left table (`w:bidiVisual`)
+/// has its left edge at the offset in every mode: Word moves it by neither a cell margin nor the
+/// indent nor a border (#8517).
 pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
-    if float(ctx, t).is_none() {
+    if float(ctx, t).is_none() || t.props.bidi_visual {
         return 0.0;
     }
     let own_float = t.props.float.is_some();
@@ -4791,6 +4793,57 @@ mod cell_width_tests {
         let mut grid = table.grid.clone();
         apply_cell_widths(&table, &mut grid);
         assert_eq!(grid, table.grid);
+    }
+
+    #[test]
+    fn grid_after_row_keeps_grid() {
+        let mut table = Table::new(2, 3, 300.0);
+        for row in &mut table.rows {
+            for cell in &mut row.cells {
+                cell.props.width = Some(100.0);
+            }
+        }
+        table.rows[1].props.grid_after = 1;
+        table.grid = vec![150.0, 150.0, 150.0];
+        table.props.width = Some(300.0);
+        let mut grid = table.grid.clone();
+
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [150.0, 150.0, 150.0]);
+    }
+
+    #[test]
+    fn grid_before_row_keeps_grid() {
+        let mut table = Table::new(2, 3, 300.0);
+        for row in &mut table.rows {
+            for cell in &mut row.cells {
+                cell.props.width = Some(100.0);
+            }
+        }
+        table.rows[1].props.grid_before = 1;
+        table.grid = vec![150.0, 150.0, 150.0];
+        table.props.width = Some(300.0);
+        let mut grid = table.grid.clone();
+
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [150.0, 150.0, 150.0]);
+    }
+
+    #[test]
+    fn disagreeing_row_edges_keep_grid() {
+        let mut table = Table::new(2, 3, 300.0);
+        for (cell, width) in table.rows[0].cells.iter_mut().zip([100.0, 100.0, 100.0]) {
+            cell.props.width = Some(width);
+        }
+        for (cell, width) in table.rows[1].cells.iter_mut().zip([120.0, 80.0, 100.0]) {
+            cell.props.width = Some(width);
+        }
+        table.grid = vec![150.0, 150.0, 150.0];
+        table.props.width = Some(300.0);
+        let mut grid = table.grid.clone();
+
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [150.0, 150.0, 150.0]);
     }
 
     #[test]

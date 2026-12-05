@@ -142,6 +142,7 @@ pub(crate) fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
     doc.settings.major_font.hash(&mut h);
     doc.settings.minor_font.hash(&mut h);
     doc.passthrough.get("wordcraft:theme.fonts").hash(&mut h);
+    doc.passthrough.get("wordcraft:settings.orig").hash(&mut h);
     opts.show_hidden.hash(&mut h);
     opts.show_optional_hyphens.hash(&mut h);
     opts.hide_deleted.hash(&mut h);

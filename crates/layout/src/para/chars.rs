@@ -585,7 +585,8 @@ pub fn substitute_face_with(doc: &Document, subs: &crate::FontSubstitutes, font:
 const THEME_FONTS_PASSTHROUGH: &str = "wordcraft:theme.fonts";
 
 /// The East Asian faces the theme's major or minor font scheme names, as `craft-docx` keeps them
-/// in `wordcraft:theme.fonts`: (the `a:ea` face, whether `name` is one of its faces, `a:ea` or a
+/// in `wordcraft:theme.fonts`: (the `a:ea` face, or when it is empty the per-script `a:font` for
+/// the settings' East Asian theme language, and whether `name` is one of its faces, `a:ea` or a
 /// per-script `a:font`).
 fn theme_ea_faces<'a>(doc: &'a Document, major: bool, name: Option<&str>) -> (Option<&'a str>, bool) {
     let Some(text) = doc.passthrough.get(THEME_FONTS_PASSTHROUGH).and_then(|b| std::str::from_utf8(b).ok()) else { return (None, false) };
@@ -604,7 +605,79 @@ fn theme_ea_faces<'a>(doc: &'a Document, major: bool, name: Option<&str>) -> (Op
             named = true;
         }
     }
+    // An empty `a:ea` face: the per-script face for the settings' East Asian theme language.
+    if ea.is_none()
+        && let Some(script) = theme_font_lang_east_asia(doc).and_then(theme_ea_script)
+    {
+        ea = text.lines().find_map(|line| {
+            let mut parts = line.splitn(4, '\t');
+            let (k, kind, which, face) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            (k == key && kind == "script" && which == script && !face.trim().is_empty()).then_some(face)
+        });
+    }
     (ea, named)
+}
+
+/// `w:themeFontLang/@w:eastAsia` of the document's original settings part
+/// (`wordcraft:settings.orig`), found by element and attribute local names.
+fn theme_font_lang_east_asia(doc: &Document) -> Option<&str> {
+    let xml = std::str::from_utf8(doc.passthrough.get("wordcraft:settings.orig")?).ok()?;
+    let mut rest = xml;
+    while let Some(at) = rest.find("themeFontLang") {
+        let before = rest.get(..at)?.chars().next_back();
+        let after = rest.get(at + "themeFontLang".len()..)?;
+        rest = after;
+        let tag_start = matches!(before, Some('<' | ':')) && after.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>');
+        if !tag_start {
+            continue;
+        }
+        let tag = after.get(..after.find('>').unwrap_or(after.len()))?;
+        return xml_attr_local(tag, "eastAsia");
+    }
+    None
+}
+
+/// The value of the attribute whose local name is `name` in a start tag's attribute text.
+fn xml_attr_local<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = tag;
+    while let Some(eq) = rest.find('=') {
+        let key = rest.get(..eq)?.trim_end();
+        let key = key.rsplit(|c: char| c.is_whitespace()).next().unwrap_or(key);
+        let local = key.rsplit(':').next().unwrap_or(key);
+        let value = rest.get(eq + 1..)?.trim_start();
+        let quote = value.chars().next()?;
+        if quote != '"' && quote != '\'' {
+            return None;
+        }
+        let body = value.get(1..)?;
+        let end = body.find(quote)?;
+        if local == name {
+            return body.get(..end);
+        }
+        rest = body.get(end + 1..)?;
+    }
+    None
+}
+
+/// The script (ISO 15924) of a theme's per-script East Asian font (`a:font/@script`) for an East
+/// Asian theme language: a script the tag names first, else Japanese, Korean, or Chinese
+/// (Traditional for Taiwan, Hong Kong and Macao, else Simplified).
+fn theme_ea_script(lang: &str) -> Option<&'static str> {
+    let mut parts = lang.trim().split(['-', '_']);
+    let language = parts.next()?;
+    let rest: Vec<&str> = parts.collect();
+    if let Some(script) = rest.iter().find_map(|p| ["Hans", "Hant", "Jpan", "Hang"].into_iter().find(|s| s.eq_ignore_ascii_case(p))) {
+        return Some(script);
+    }
+    if language.eq_ignore_ascii_case("ja") {
+        Some("Jpan")
+    } else if language.eq_ignore_ascii_case("ko") {
+        Some("Hang")
+    } else if language.eq_ignore_ascii_case("zh") {
+        Some(if rest.iter().any(|p| ["TW", "HK", "MO"].iter().any(|r| r.eq_ignore_ascii_case(p))) { "Hant" } else { "Hans" })
+    } else {
+        None
+    }
 }
 
 /// The East Asian font effective for a run: a `w:eastAsiaTheme` slot takes precedence over a
