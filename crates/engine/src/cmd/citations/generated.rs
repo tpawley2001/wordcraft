@@ -124,6 +124,7 @@ fn generated_list_with(s: &mut Session, instr: &str, title: &str, leader: Option
         seed.props.tabs = Some(vec![TabStop { pos: 0.0, align: TabAlign::Right, leader }]);
         s.doc.insert_block(StoryRef::Body, &Path::top(i.saturating_add(1)), Block::Para(seed))?;
     }
+    s.touch();
     update_generated(s)
 }
 
@@ -133,7 +134,7 @@ const MAX_WRAPPED: usize = 10_000;
 /// A generated list (index, bibliography, table of figures or authorities) held as a complex
 /// field that starts at body block `i` and runs over its entries: its field code and the block
 /// it ends in. `None` for anything else (a TOC has its own update).
-fn wrapped_list(s: &Session, i: usize) -> Option<(String, usize, usize, usize)> {
+pub(in crate::cmd) fn wrapped_list(s: &Session, i: usize) -> Option<(String, usize, usize, usize)> {
     let p = s.doc.body.get(i)?.as_para()?;
     let (k, off, instr) = p.objects_with_offsets().enumerate().find_map(|(k, (off, o))| match o {
         InlineObject::FieldStart { instr, .. } => {
@@ -335,6 +336,11 @@ fn caption_body(p: &Paragraph, label: &str) -> String {
 
 pub(super) const ENTRY_STYLE: &str = "ListEntry";
 
+/// A result paragraph can share its style with a field header split out of an imported list.
+pub(in crate::cmd) fn is_list_entry(p: &Paragraph) -> bool {
+    p.props.style.as_deref() == Some(ENTRY_STYLE) && list_kind(p).is_none()
+}
+
 /// Rebuild every generated list. Tables of authorities are built twice: rebuilding one moves the
 /// pages below it, and a table read from a file loses its old result as it is rebuilt, so the
 /// second pass reads the pages the finished document has.
@@ -351,6 +357,7 @@ pub fn update_generated(s: &mut Session) -> Result<(), CmdError> {
 fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
     let mut any_toa = false;
     let mut i = 0;
+    let mut relocated_index_leader = None;
     while i < s.doc.body.len() {
         // A list held as a field around its entries (as Word and ODT files hold them): made the
         // field's own paragraph, as WordCraft inserts one, its old entries rebuilt below.
@@ -358,7 +365,11 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
         // break, are the document's and stay.
         // (The field it is made: what comes before it in its paragraph may hold other fields.)
         let mut converted = None;
+        let mut index_leader = None;
         if let Some((instr, start, last, end)) = wrapped_list(s, i).filter(|w| !toa_only || is_toa(&w.0)) {
+            if instr.starts_with("INDEX") {
+                index_leader = crate::cmd::index::wrapped_entry_leader(s, i, start, last, end);
+            }
             // The entries between its first and last paragraphs go.
             for _ in i.saturating_add(1)..last {
                 s.doc.remove_block(StoryRef::Body, &Path::top(i + 1))?;
@@ -398,9 +409,14 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
             let p = s.doc.para_mut(StoryRef::Body, &Path::top(i))?;
             if p.objects_with_offsets().any(|(off, o)| off < start && list_field(o).is_some()) {
                 let list = p.split_off(start)?;
+                // Rebuilding the preceding list can shift the new paragraph's block index.
+                if let Some(leader) = index_leader.take() {
+                    relocated_index_leader = Some((list.rev, leader));
+                }
                 s.doc.insert_block(StoryRef::Body, &Path::top(i + 1), Block::Para(list))?;
                 converted = None;
             }
+            s.touch();
         }
         let kind = converted.or_else(|| s.doc.body.get(i).and_then(|b| b.as_para()).and_then(list_kind));
         let Some(kind) = kind.filter(|k| !toa_only || is_toa(k)) else {
@@ -410,7 +426,11 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
         any_toa |= is_toa(&kind);
         add_entry_style(s);
         if kind.starts_with("INDEX") {
-            crate::cmd::index::rebuild_from(s, i, None, kind)?;
+            let index_leader = index_leader.or_else(|| {
+                let rev = s.doc.body.get(i)?.as_para()?.rev;
+                relocated_index_leader.take_if(|(relocated, _)| *relocated == rev).map(|(_, leader)| leader)
+            });
+            crate::cmd::index::rebuild_from(s, i, index_leader, kind)?;
             i += 1;
             continue;
         }
@@ -454,7 +474,8 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
             && FieldCode::parse(&kind).arg('c').is_none()
             && s.doc.body.get(i + 1).and_then(|b| b.as_para()).is_some_and(|p| p.props.style.as_deref() == Some(ENTRY_STYLE));
         let old_style = if toa && !legacy_toa { TOA_ENTRY_STYLE } else { ENTRY_STYLE };
-        let is_entry = |b: Option<&Block>| b.and_then(|b| b.as_para()).is_some_and(|p| p.props.style.as_deref() == Some(old_style));
+        let is_entry =
+            |b: Option<&Block>| b.and_then(|b| b.as_para()).is_some_and(|p| p.props.style.as_deref() == Some(old_style) && list_kind(p).is_none());
         let leader = Some(s.doc.body.get(i + 1).map(|b| &**b))
             .filter(|b| is_entry(*b))
             .flatten()
@@ -482,6 +503,7 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
             }
             s.doc.insert_block(StoryRef::Body, &Path::top(i + 1 + k), Block::Para(para))?;
         }
+        s.touch();
         i += 1;
     }
     s.touch();
@@ -826,6 +848,67 @@ mod tests {
             assert_eq!(t.iter().filter(|t| t.contains("Listed Source")).count(), 1, "the bibliography was rebuilt: {t:?}");
             let lists: Vec<Option<String>> = s.doc.body.iter().filter_map(|b| b.as_para()).filter_map(list_kind).map(Some).collect();
             assert_eq!(lists, [Some("INDEX".to_string()), Some("BIBLIOGRAPHY".to_string())]);
+        }
+    }
+
+    #[test]
+    fn a_wrapped_index_keeps_its_leader_when_split_from_a_bibliography() {
+        let old_entry = "Old entry\t1";
+        let mut s = wrapped("Old entry\t1\n\nKilns are hot.", 0, 0, old_entry.len());
+        s.run("select.text", &serde_json::json!({"text": "Kilns"})).unwrap();
+        s.run("references.markEntry", &serde_json::json!({})).unwrap();
+        s.doc.sources.push(wordcraft_doc::Source { tag: "a".into(), kind: "book".into(), title: "Listed Source".into(), ..Default::default() });
+
+        let props = CharProps::default();
+        let instr = "INDEX \\e \"\t\"";
+        let p = s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+        p.objects[0] = InlineObject::FieldStart { instr: instr.into(), locked: false, dirty: false };
+        p.insert_object(
+            0,
+            InlineObject::Field {
+                instr: "BIBLIOGRAPHY".into(),
+                result: String::new(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
+            &props,
+        )
+        .unwrap();
+        p.props.style = Some(ENTRY_STYLE.into());
+        p.props.tabs = Some(vec![TabStop { pos: 120.0, align: TabAlign::Right, leader: TabLeader::Hyphen }]);
+        let p = s.doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
+        // A separate INDEX with the same instruction has no prior result and must get the default.
+        p.insert_object(
+            0,
+            InlineObject::Field {
+                instr: instr.into(),
+                result: String::new(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
+            &props,
+        )
+        .unwrap();
+        s.touch();
+        let (_, start, last, end) = wrapped_list(&s, 0).unwrap();
+        assert_eq!(crate::cmd::index::wrapped_entry_leader(&s, 0, start, last, end), Some(TabLeader::Hyphen));
+
+        for _ in 0..2 {
+            update_generated(&mut s).unwrap();
+            let paras: Vec<_> = s.doc.body.iter().filter_map(|b| b.as_para()).collect();
+            assert_eq!(list_kind(paras[0]).as_deref(), Some("BIBLIOGRAPHY"));
+            assert!(paras[1].plain_text().contains("Listed Source"), "the bibliography inserts an entry before the relocated index");
+            for (header, leader) in [(2, TabLeader::Hyphen), (4, TabLeader::Dot)] {
+                assert_eq!(list_kind(paras[header]).as_deref(), Some(instr));
+                assert_eq!(paras[header + 1].plain_text(), "Kilns\t1");
+                assert_eq!(paras[header + 1].props.tabs.as_ref().unwrap()[0].leader, leader);
+            }
         }
     }
 }

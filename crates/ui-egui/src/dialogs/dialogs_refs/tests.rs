@@ -360,6 +360,177 @@ fn index_dialog_keeps_range_field_settings_when_confirmed_without_edits() {
     assert!(h.state().session.doc.field_ranges(StoryRef::Body).is_empty(), "the range was replaced in place");
 }
 
+#[test]
+fn index_dialog_keeps_range_field_settings_when_confirmed_without_edits_upstream() {
+    use std::sync::Arc;
+
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use wordcraft_doc::Path;
+    use wordcraft_doc::props::{TabAlign, TabLeader};
+
+    let mut a = app("Kilns are hot.");
+    a.run("select.text", json!({"text": "Kilns"})).unwrap();
+    a.session.run("references.markEntry", &json!({})).unwrap();
+
+    // Wrap a generated entry so the imported field has a real result with a non-dot leader.
+    a.session.run("caret.docEnd", &json!({})).unwrap();
+    a.session.run("references.index", &json!({"type": "runIn", "columns": 3, "rightAlign": true, "headings": false, "tabLeader": "hyphen"})).unwrap();
+    let instr = "INDEX \\c \"3\" \\e \"\t\" \\r";
+    let is_index = |o: &InlineObject| matches!(o, InlineObject::Field { instr: code, .. } if code == instr);
+    let header = a.session.doc.body.iter().position(|b| b.as_para().is_some_and(|p| p.objects.iter().any(is_index))).unwrap();
+    let p = a.session.doc.para_mut(StoryRef::Body, &Path::top(header)).unwrap();
+    let field_offset = p.objects_with_offsets().find(|(_, o)| is_index(o)).unwrap().0;
+    p.delete(0, field_offset).unwrap();
+    *p.objects.iter_mut().find(|o| is_index(o)).unwrap() = InlineObject::FieldStart { instr: instr.into(), locked: false, dirty: false };
+    let entry = a.session.doc.para_mut(StoryRef::Body, &Path::top(header + 1)).unwrap();
+    entry.insert_object(entry.len(), InlineObject::FieldEnd, &Default::default()).unwrap();
+    a.session.touch();
+
+    let entry_tab = |a: &WordApp| {
+        let p = a.session.doc.body.get(header + 1).and_then(|b| b.as_para()).expect("the generated entry");
+        assert!(p.plain_text().contains("Kilns\t"));
+        *p.props.tabs.as_ref().unwrap().last().unwrap()
+    };
+    let expected_tab = entry_tab(&a);
+    assert_eq!((expected_tab.align, expected_tab.leader), (TabAlign::Right, TabLeader::Hyphen));
+    assert_eq!(a.run("references.index", json!({})).unwrap(), json!({"pending": "index"}));
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    let index_form = |a: &WordApp| {
+        let RefsDialog::Index(f) = form(a) else { panic!("the Index dialog is open") };
+        f
+    };
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Window, "Index");
+    let opened = index_form(h.state());
+    assert_eq!((opened.kind.as_str(), opened.columns, opened.right_align, opened.headings), ("runIn", 3, true, false));
+    assert_eq!(opened.leader, "hyphen");
+    assert_eq!(h.state().session.doc.field_ranges(StoryRef::Body)[0].instr, instr, "opening leaves the range field intact");
+    let right_aligned = h.get_by_role_and_label(Role::CheckBox, "Page numbers at the right margin").accesskit_node().toggled();
+    assert_eq!(right_aligned, Some(Toggled::True));
+    assert_eq!(h.get_by_role_and_label(Role::CheckBox, "Letter headings").accesskit_node().toggled(), Some(Toggled::False));
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none(), "OK closes the dialog");
+    let indexes: Vec<_> = instrs(h.state()).into_iter().filter(|i| i.starts_with("INDEX")).collect();
+    assert_eq!(indexes, [instr.to_string()], "the rebuilt index keeps the same switches");
+    assert!(h.state().session.doc.field_ranges(StoryRef::Body).is_empty(), "the range was replaced in place");
+    assert_eq!(entry_tab(h.state()), expected_tab, "OK preserves the leader, alignment and stop");
+
+    // The converted inline index keeps the leader on a second unedited confirmation.
+    h.state_mut().run("references.index", json!({})).unwrap();
+    h.run_steps(3);
+    assert_eq!(index_form(h.state()).leader, "hyphen");
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(3);
+    assert_eq!(entry_tab(h.state()), expected_tab);
+
+    // The inline entry can also get its tab stop from its paragraph style.
+    let a = h.state_mut();
+    let doc = &mut a.session.doc;
+    let entry = doc.para_mut(StoryRef::Body, &Path::top(header + 1)).unwrap();
+    assert_eq!(entry.props.style.as_deref(), Some("ListEntry"));
+    let tabs = entry.props.tabs.take().expect("the generated entry's tab");
+    entry.touch();
+    Arc::make_mut(&mut doc.styles).get_mut("ListEntry").unwrap().para.tabs = Some(tabs);
+    a.session.touch();
+
+    h.state_mut().run("references.index", json!({})).unwrap();
+    h.run_steps(3);
+    assert_eq!(index_form(h.state()).leader, "hyphen", "the dialog reads the inherited leader");
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(3);
+    assert_eq!(entry_tab(h.state()), expected_tab, "OK preserves the inherited leader");
+
+    h.state_mut().run("references.index", json!({})).unwrap();
+    h.run_steps(3);
+    if let Some(Dialog::Refs(d)) = &mut h.state_mut().dialog
+        && let RefsDialog::Index(f) = &mut **d
+    {
+        f.leader = "underscore".into();
+    }
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(3);
+    let changed_tab = entry_tab(h.state());
+    assert_eq!(changed_tab.leader, TabLeader::Underscore);
+    assert_eq!((changed_tab.align, changed_tab.pos), (expected_tab.align, expected_tab.pos));
+    assert_eq!(instrs(h.state()).into_iter().filter(|i| i.starts_with("INDEX")).collect::<Vec<_>>(), [instr.to_string()]);
+}
+
+#[test]
+fn index_dialog_and_update_preserve_the_leader_for_a_hidden_tab() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use wordcraft_doc::Path;
+    use wordcraft_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
+
+    let mut a = app("Kilns are hot.");
+    a.session.view.marks = false;
+    a.session.prefs.marks.hidden = false;
+    a.session.run("references.markEntry", &json!({"entry": "Kilns"})).unwrap();
+    a.session.run("caret.docEnd", &json!({})).unwrap();
+    a.session.run("references.index", &json!({"rightAlign": true, "headings": false, "tabLeader": "hyphen"})).unwrap();
+    let header = a
+        .session
+        .doc
+        .body
+        .iter()
+        .position(|b| {
+            b.as_para().is_some_and(|p| p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if instr.starts_with("INDEX"))))
+        })
+        .unwrap();
+    let path = Path::top(header + 1);
+    let add_hidden_tab = |a: &mut WordApp| {
+        let p = a.session.doc.para_mut(StoryRef::Body, &path).unwrap();
+        assert_eq!(p.plain_text(), "Kilns\t1");
+        // A full hidden-text render would move the separator past the 90-point stop.
+        p.insert_text(0, &"W".repeat(24), &CharProps { hidden: Some(true), ..Default::default() }).unwrap();
+        p.props.tabs = Some(vec![
+            TabStop { pos: 5.0, align: TabAlign::Right, leader: TabLeader::Dot },
+            TabStop { pos: 90.0, align: TabAlign::Right, leader: TabLeader::Hyphen },
+            TabStop { pos: 380.0, align: TabAlign::Right, leader: TabLeader::Underscore },
+        ]);
+        let offset = p.text.rfind('\t').unwrap();
+        a.session.touch();
+        assert_eq!(IndexForm::read(a).leader, "hyphen", "the visible tab uses the 90-point stop");
+        let p = a.session.doc.para_mut(StoryRef::Body, &path).unwrap();
+        p.format(offset, offset + 1, &|props| props.hidden = Some(true)).unwrap();
+        a.session.touch();
+        offset
+    };
+    let tab_offset = add_hidden_tab(&mut a);
+    assert_eq!(a.run("references.index", json!({})).unwrap(), json!({"pending": "index"}));
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    let RefsDialog::Index(opened) = form(h.state()) else { panic!("the Index dialog is open") };
+    assert_eq!(opened.leader, "hyphen");
+    let before = h.state().session.doc.para(StoryRef::Body, &path).unwrap();
+    assert_eq!(before.props_of_char(tab_offset).hidden, Some(true), "opening the dialog leaves the original tab hidden");
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    let leader = |a: &WordApp| a.session.doc.para(StoryRef::Body, &path).unwrap().props.tabs.as_ref().unwrap()[0].leader;
+    assert_eq!(leader(h.state()), TabLeader::Hyphen, "unchanged OK preserves the hidden tab's leader");
+
+    add_hidden_tab(h.state_mut());
+    h.state_mut().session.run("references.updateIndex", &json!({})).unwrap();
+    assert_eq!(leader(h.state()), TabLeader::Hyphen, "Update Index preserves the hidden tab's leader");
+}
+
 /// #402: Custom Table of Contents and its Options make the TOC switches, and the dialog
 /// opens again with them.
 #[test]

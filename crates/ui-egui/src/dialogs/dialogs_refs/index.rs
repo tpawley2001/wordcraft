@@ -1,6 +1,6 @@
 use wordcraft_engine::cmd::references::list_formats::ListKind;
 
-use super::common::{LEADERS, LineLook, choice, formats_choice, leader_char, line_look, sample_looks};
+use super::common::{LEADERS, LineLook, choice, formats_choice, line_look, sample_looks};
 use super::shell::{Next, go};
 use super::{FieldCode, RefsDialog, Serialize, Ui, Value, WordApp, buttons, json, vec2};
 
@@ -31,29 +31,16 @@ pub(super) fn body_field(app: &WordApp, name: &str) -> Option<FieldCode> {
     })
 }
 
-/// The tab leader the document's index entries use, as the dialog names it, so OK without edits
-/// keeps it; "dot" when no entry has a tab stop.
+/// The tab leader the document's index shows, as the dialog names it, so OK without edits keeps
+/// it; "dot" when its result has no page-number tab.
 fn index_leader(app: &WordApp) -> &'static str {
     use wordcraft_doc::props::TabLeader;
-    let doc = &app.session.doc;
-    // As `read`: an inline INDEX field first, else a range one.
-    let holds = |range: bool| {
-        doc.body.iter().position(|b| {
-            b.as_para().is_some_and(|p| {
-                p.objects.iter().any(|o| match o {
-                    wordcraft_doc::InlineObject::Field { instr, .. } if !range => FieldCode::parse(instr).name == "INDEX",
-                    wordcraft_doc::InlineObject::FieldStart { instr, .. } if range => FieldCode::parse(instr).name == "INDEX",
-                    _ => false,
-                })
-            })
-        })
-    };
-    let at = holds(false).or_else(|| holds(true));
-    match at.and_then(|i| wordcraft_engine::cmd::index::entry_leader(doc, i)) {
-        Some(TabLeader::Hyphen) => "hyphen",
-        Some(TabLeader::Underscore) => "underscore",
+    match wordcraft_engine::cmd::index::index_settings(&app.session).and_then(|(_, leader)| leader) {
         Some(TabLeader::None) => "none",
-        _ => "dot",
+        Some(TabLeader::Hyphen) => "hyphen",
+        Some(TabLeader::Underscore | TabLeader::Heavy) => "underscore",
+        Some(TabLeader::MiddleDot) => "middleDot",
+        Some(TabLeader::Dot) | None => "dot",
     }
 }
 
@@ -110,7 +97,7 @@ pub(super) fn index_ui(app: &mut WordApp, ui: &mut Ui, f: &mut IndexForm) -> Nex
     };
     let heading = line_look(app, ListKind::Index, &f.format, "IndexHeading");
     let looks: Vec<LineLook> = lines.iter().enumerate().map(|(k, _)| if k == 0 && f.headings { heading } else { LineLook::default() }).collect();
-    sample_looks(ui, &lines, f.right_align, leader_char(&f.leader), &looks);
+    sample_looks(ui, &lines, f.right_align, wordcraft_engine::cmd::references::leader(&f.leader).char(), &looks);
     ui.add_space(6.0);
     if let Some(o) = formats_choice(ui, "idx_format", ListKind::Index, &mut f.format) {
         if let Some(l) = o.leader {
@@ -145,7 +132,11 @@ pub(super) fn index_ui(app: &mut WordApp, ui: &mut Ui, f: &mut IndexForm) -> Nex
             let leader_label = r.cell(|ui| ui.label(tl!("Tab leader:")));
             r.cell(|ui| {
                 ui.add_enabled_ui(f.right_align, |ui| {
-                    let opts: Vec<(String, &str)> = LEADERS.iter().map(|(v, l)| (v.to_string(), *l)).collect();
+                    let mut opts: Vec<(String, &str)> = LEADERS.iter().map(|(v, l)| (v.to_string(), *l)).collect();
+                    // A middle-dot leader the index already has stays on offer, so OK keeps it.
+                    if f.leader == "middleDot" {
+                        opts.push(("middleDot".to_string(), "········"));
+                    }
                     choice(ui, "idx_leader", &mut f.leader, &opts, &leader_label);
                 });
             });
