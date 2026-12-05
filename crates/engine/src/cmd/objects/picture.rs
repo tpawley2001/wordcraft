@@ -1,5 +1,5 @@
-use super::select::{obj_size, save_picture_target, selected, with_obj};
-use super::{CmdError, CmdResult, InlineObject, Rgb, Session, Value, Wrap, json, p};
+use super::select::{obj_size, picked_objects, save_picture_target, select_object, selected, selected_all, with_obj};
+use super::{CmdError, CmdResult, InlineObject, Pos, Rgb, Session, Value, Wrap, json, p};
 use wordcraft_doc::picfx::PicFx;
 
 /// `picture.crop`: the crop, and optionally the new display size, as one edit. With a size, a
@@ -171,6 +171,50 @@ pub fn fit_size(w: f32, h: f32, keep: bool) -> (f32, f32) {
         }
     }
     (side(w), side(h))
+}
+
+/// Most pictures one picture command changes (a selection over a whole document).
+const MAX_PICTURES: usize = 10_000;
+
+/// The pictures in the selection and those added to it (Shift or Ctrl+click), each once.
+fn picture_targets(s: &Session) -> Vec<Pos> {
+    let is_picture = |o: &InlineObject| matches!(o, InlineObject::Image { .. });
+    let mut out: Vec<Pos> = Vec::new();
+    for (pos, _) in selected_all(s, MAX_PICTURES).into_iter().filter(|(_, o)| is_picture(o)) {
+        if !out.contains(&pos) {
+            out.push(pos);
+        }
+    }
+    for pos in picked_objects(s) {
+        if !out.contains(&pos) && s.doc.para_at(&pos).and_then(|q| q.object_at(pos.off)).is_some_and(is_picture) {
+            out.push(pos);
+        }
+    }
+    out
+}
+
+/// Runs a one-picture command on each selected picture in turn (several selected with Shift or
+/// Ctrl+click, #8832), one undo step. The selection is as it was afterwards.
+pub(super) fn each_picture(s: &mut Session, run: impl Fn(&mut Session) -> CmdResult) -> CmdResult {
+    let picks = picture_targets(s);
+    if picks.len() < 2 {
+        return run(s);
+    }
+    let (sel, also) = (s.sel.clone(), s.also_selected.clone());
+    // The failed command's rollback restores the document but not these maps: put them back too.
+    let (originals, looks) = (s.originals.clone(), s.picture_looks.clone());
+    let mut out = Ok(Value::Null);
+    for pos in &picks {
+        select_object(s, pos);
+        s.also_selected.clear();
+        out = run(s);
+        if out.is_err() {
+            (s.originals, s.picture_looks) = (originals, looks);
+            break;
+        }
+    }
+    (s.sel, s.also_selected) = (sel, also);
+    out
 }
 
 /// Apply an image operation to the selected picture's bitmap (stored as a new PNG).
