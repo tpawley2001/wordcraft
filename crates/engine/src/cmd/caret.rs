@@ -325,11 +325,58 @@ fn to_neighbor(s: &Session, p: &Pos, is_left: bool, skip_gone: bool) -> Pos {
 }
 
 fn word_left(s: &mut Session, p: &Pos) -> Pos {
-    past_hidden(s, p, word_left_step)
+    shown_word_step(s, p, true).unwrap_or_else(|| word_left_step(s, p))
 }
 
 fn word_right(s: &mut Session, p: &Pos) -> Pos {
-    past_hidden(s, p, word_right_step)
+    shown_word_step(s, p, false).unwrap_or_else(|| word_right_step(s, p))
+}
+
+/// Ctrl+Left (`is_left`) / Ctrl+Right in a paragraph with text the view hides: the word stops
+/// of the text that is shown, as in Word (#8772). Hidden text takes no stop, and the text on
+/// either side of it reads as one, so `foot` and `ball` around a hidden deleted space are one
+/// word. A stop is the place of the shown character after it (past the hidden text before
+/// that character), or the end of the last shown character. With no shown text left on that
+/// side, the caret goes to the neighbouring paragraph the view shows. `None` when the view
+/// hides nothing in the paragraph.
+fn shown_word_step(s: &Session, p: &Pos, is_left: bool) -> Option<Pos> {
+    let mut ranges = hidden_ranges(s, p);
+    if ranges.is_empty() {
+        return None;
+    }
+    ranges.sort_unstable_by_key(|r| r.start);
+    let para = s.doc.para_at(p)?;
+    let mut shown = para.clone();
+    for r in ranges.iter().rev() {
+        shown.delete(r.start, r.end).ok()?;
+    }
+    // Where `p` is in the shown text: its offset less the hidden bytes before it.
+    let off = para.clamp(p.off);
+    let hidden_before: usize = ranges.iter().map(|r| off.min(r.end).saturating_sub(r.start)).sum();
+    let v = off.saturating_sub(hidden_before);
+    let v = if is_left {
+        if shown.before_invisible_markers(v) == 0 {
+            return Some(to_neighbor(s, p, true, true));
+        }
+        shown.word_start(v)
+    } else {
+        if shown.after_invisible_markers(v) >= shown.len() {
+            return Some(to_neighbor(s, p, false, true));
+        }
+        shown.word_end(v)
+    };
+    // Back to the paragraph: the shown character at `v` lies past the hidden text before it;
+    // the shown text's end is right after its last character.
+    let at_end = v >= shown.len();
+    let mut off = v;
+    for r in &ranges {
+        if r.start < off || (!at_end && r.start == off) {
+            off += r.end.saturating_sub(r.start);
+        } else {
+            break;
+        }
+    }
+    Some(Pos { off: para.clamp(off), ..p.clone() })
 }
 
 /// The byte ranges of `p`'s paragraph the view leaves out: tracked deletions with No Markup or
@@ -403,14 +450,14 @@ fn shows_any(ranges: &[std::ops::Range<usize>], lo: usize, hi: usize) -> bool {
 fn word_left_step(s: &mut Session, p: &Pos) -> Pos {
     match s.doc.para_at(p) {
         Some(para) if para.before_invisible_markers(p.off) > 0 => Pos { off: para.word_start(p.off), ..p.clone() },
-        _ => to_neighbor(s, p, true, false),
+        _ => to_neighbor(s, p, true, true),
     }
 }
 
 fn word_right_step(s: &mut Session, p: &Pos) -> Pos {
     match s.doc.para_at(p) {
         Some(para) if para.after_invisible_markers(p.off) < para.len() => Pos { off: para.word_end(p.off), ..p.clone() },
-        _ => to_neighbor(s, p, false, false),
+        _ => to_neighbor(s, p, false, true),
     }
 }
 
