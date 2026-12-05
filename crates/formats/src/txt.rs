@@ -266,6 +266,8 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
                         } else {
                             let mut v = Vec::new();
                             blocks_text(&c.blocks, &mut v, &mut ListCounter::default(), depth + 1);
+                            // An empty paragraph adds no space; the cell's other lines join with one.
+                            v.retain(|line| !line.is_empty());
                             cells.push(cell_text(&v.join(" ")));
                         }
                         // A merged cell keeps the columns it covers, so the next cell stays in its column.
@@ -281,11 +283,12 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
     }
 }
 
-/// A table cell's text on one line of the row: each tab, line end, line break, column break
-/// and page break (a CRLF counts as one) becomes one space, so the row's tabs and lines stay
+/// A table cell's text on one line of the row: each tab, line end, line break, column break,
+/// page break and Unicode line or paragraph separator or next-line (a CRLF counts as one)
+/// becomes one space, so the row's tabs and lines stay
 /// the table's; every other character, spaces and no-break spaces included, is kept as it is.
 fn cell_text(s: &str) -> String {
-    s.replace("\r\n", " ").replace(['\t', '\r', '\n', '\u{000B}', '\u{000C}', '\u{000E}'], " ")
+    s.replace("\r\n", " ").replace(['\t', '\r', '\n', '\u{000B}', '\u{000C}', '\u{000E}', '\u{2028}', '\u{2029}', '\u{0085}'], " ")
 }
 
 /// The document's lines as plain text (a line break inside a paragraph is a CRLF).
