@@ -468,35 +468,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // after it with the same frame share it, one under the other (ECMA-376
                 // §17.3.1.11).
                 if let Some(fr) = pl.rp.frame.clone().filter(|fr| frames && cell_frame(fr)) {
-                    // The run's paragraphs: each as laid out (a cell's closing mark kept), its
-                    // layout at the box's width and its list label.
-                    let mut run = vec![(p, end_mark.clone(), pl, label)];
-                    for (j, b) in blocks.iter().enumerate().skip(i + 1) {
-                        let Block::Para(q) = &**b else { break };
-                        if ctx.doc.styles.resolve_para(&q.props).frame.as_ref() != Some(&fr) {
-                            break;
-                        }
-                        let label = ctx.next_label(q);
-                        let end_mark = (in_cell && j + 1 == blocks.len()).then(|| cell_end_mark(ctx, q)).flatten();
-                        let ql = ctx.para_labelled(end_mark.as_ref().unwrap_or(q), width, table, &[], 0.0, label.clone());
-                        run.push((q, end_mark, ql, label));
-                    }
-                    frame_end = i + run.len();
-                    let fw = fr.w.unwrap_or_else(|| run.iter().map(|(.., pl, _)| natural_width(pl)).fold(1.0, f32::max)).clamp(1.0, 1584.0);
-                    if (fw - width).abs() > 0.01 {
-                        ctx.eq_count = eq_start;
-                    }
-                    let pfs: Vec<_> = run
-                        .into_iter()
-                        .map(|(q, end_mark, pl, label)| {
-                            let pf = if (fw - width).abs() > 0.01 {
-                                ctx.para_labelled(end_mark.as_ref().unwrap_or(q), fw, table, &[], 0.0, label)
-                            } else {
-                                pl
-                            };
-                            (q, pf)
-                        })
-                        .collect();
+                    let (pfs, fw) = frame_run(ctx, (blocks, i), (p, end_mark.clone(), pl, label), &fr, (in_cell, width, table, eq_start));
+                    frame_end = i + pfs.len();
                     let (tops, text_h) = frame_stack(ctx.doc.settings.sum_paragraph_spacing, pfs.iter().map(|(_, pf)| pf));
                     let h = match fr.h {
                         Some(h) if fr.h_exact => h,
@@ -514,40 +487,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         // text boxes are drawn where they would be without the frame, the ones
                         // placed from the paragraph from the paragraph's top in the frame.
                         if in_cell && !q.objects.is_empty() {
-                            let left_out = left_out_objects(ctx.doc, q, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
-                            let mut floats = HashMap::new();
-                            for (oi, o) in q.objects.iter().enumerate() {
-                                let Some((w, h, float)) = floating(o).filter(|_| !left_out(oi)) else { continue };
-                                let w = placed_width(ctx, o, w);
-                                let h = ctx.float_height(o, w, h);
-                                let float_y = if matches!(float.v_rel, Anchor::Paragraph | Anchor::Line) { top_y } else { y };
-                                floats.insert(oi, AnchoredFloat::new(float_rect(frame, (0.0, width), float_y, w, h, float)));
-                            }
-                            let at = ObjFrame {
-                                page: frame,
-                                col: (0.0, width),
-                                para_y: top_y,
-                                table_chr: table.map(|t| &t.chr),
-                                pinned: None,
-                                late: None,
-                            };
-                            let placement = ObjectPlacement {
-                                story,
-                                path: &path,
-                                p: q,
-                                pl: pf,
-                                lines: (0, pf.lines.len()),
-                                origin: (r.x, top_y),
-                                at: &at,
-                                floats: &floats,
-                                first_piece: true,
-                                depth,
-                            };
-                            let (back, front) = place_objects(ctx, &placement);
-                            let at = behind.min(items.len());
-                            behind += back.len();
-                            items.splice(at..at, back);
-                            items.extend(front);
+                            let at = (frame, width, table, y);
+                            cell_frame_objects(ctx, (&mut items, &mut behind), (story, &path, depth), (q, pf, (r.x, top_y)), at);
                         }
                     }
                     let legacy = ctx.doc.settings.compat_mode < 15;
@@ -799,6 +740,77 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
         exclusions: excl,
         legacy_reach,
     }
+}
+
+/// A label as counted for a paragraph ([`Ctx::next_label`]).
+type Label = Option<(String, super::Level)>;
+
+/// The paragraphs of the text frame that block `i` of `blocks` starts (`first`: it, its cell
+/// closing mark when it is laid out with one, its layout at the box's `width` and its label),
+/// with the ones right after it that have the same frame `fr`, each laid out at the frame's
+/// width, and that width. Each time from the same equation number (`eq_start`), so numbered
+/// equations count once.
+fn frame_run<'b>(
+    ctx: &mut Ctx,
+    (blocks, i): (&'b Blocks, usize),
+    first: (&'b Paragraph, Option<Paragraph>, Arc<ParaLayout>, Label),
+    fr: &wordcraft_doc::props::TextFrame,
+    (in_cell, width, table, eq_start): (bool, f32, Option<&para::CellText>, u32),
+) -> (Vec<(&'b Paragraph, Arc<ParaLayout>)>, f32) {
+    let mut run = vec![first];
+    for (j, b) in blocks.iter().enumerate().skip(i + 1) {
+        let Block::Para(q) = &**b else { break };
+        if ctx.doc.styles.resolve_para(&q.props).frame.as_ref() != Some(fr) {
+            break;
+        }
+        let label = ctx.next_label(q);
+        let end_mark = (in_cell && j + 1 == blocks.len()).then(|| cell_end_mark(ctx, q)).flatten();
+        let ql = ctx.para_labelled(end_mark.as_ref().unwrap_or(q), width, table, &[], 0.0, label.clone());
+        run.push((q, end_mark, ql, label));
+    }
+    let fw = fr.w.unwrap_or_else(|| run.iter().map(|(.., pl, _)| natural_width(pl)).fold(1.0, f32::max)).clamp(1.0, 1584.0);
+    let relay = (fw - width).abs() > 0.01;
+    if relay {
+        ctx.eq_count = eq_start;
+    }
+    let pfs = run
+        .into_iter()
+        .map(|(q, end_mark, pl, label)| {
+            let pf = if relay { ctx.para_labelled(end_mark.as_ref().unwrap_or(q), fw, table, &[], 0.0, label) } else { pl };
+            (q, pf)
+        })
+        .collect();
+    (pfs, fw)
+}
+
+/// The pictures, shapes and text boxes of paragraph `q` (laid out as `pf` at `origin`) in a cell's
+/// text frame: drawn where they would be without the frame (`frame`, `width`, the cell's `table`
+/// text and the flow's `y`), the ones placed from the paragraph from its top in the frame.
+fn cell_frame_objects(
+    ctx: &mut Ctx,
+    (items, behind): (&mut Vec<Placed>, &mut usize),
+    (story, path, depth): (StoryRef, &[u32], usize),
+    (q, pf, origin): (&Paragraph, &Arc<ParaLayout>, (f32, f32)),
+    (frame, width, table, y): (Option<PageFrame>, f32, Option<&para::CellText>, f32),
+) {
+    let top_y = origin.1;
+    let left_out = left_out_objects(ctx.doc, q, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
+    let mut floats = HashMap::new();
+    for (oi, o) in q.objects.iter().enumerate() {
+        let Some((w, h, float)) = floating(o).filter(|_| !left_out(oi)) else { continue };
+        let w = placed_width(ctx, o, w);
+        let h = ctx.float_height(o, w, h);
+        let float_y = if matches!(float.v_rel, Anchor::Paragraph | Anchor::Line) { top_y } else { y };
+        floats.insert(oi, AnchoredFloat::new(float_rect(frame, (0.0, width), float_y, w, h, float)));
+    }
+    let at = ObjFrame { page: frame, col: (0.0, width), para_y: top_y, table_chr: table.map(|t| &t.chr), pinned: None, late: None };
+    let placement =
+        ObjectPlacement { story, path, p: q, pl: pf, lines: (0, pf.lines.len()), origin, at: &at, floats: &floats, first_piece: true, depth };
+    let (back, front) = place_objects(ctx, &placement);
+    let at = (*behind).min(items.len());
+    *behind += back.len();
+    items.splice(at..at, back);
+    items.extend(front);
 }
 
 /// Most text frames of one header handed to the body as obstacles (hostile files).
