@@ -2405,6 +2405,29 @@ fn a_toc_inserted_before_any_headings_exist_leaves_the_caret_after_it() {
     assert_eq!(heading.map(|p| p.plain_text()), Some("Kilns".to_string()));
 }
 
+/// Inserting a table of contents in the middle of a document with the caret at the start of a
+/// paragraph puts the table before that paragraph (#8768), with no blank paragraph after the
+/// intro, the caret in the paragraph right after the table and the text around it unchanged.
+#[test]
+fn a_toc_inserted_in_the_middle_of_a_document_leaves_the_caret_after_it() {
+    use super::toc::toc_range;
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Intro\nAfter TOC\nChapter One\nBody below."));
+    s.run("select.text", &json!({"text": "Chapter One"})).unwrap();
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    s.sel = Selection::caret(Pos { story: StoryRef::Body, path: Path::top(1), off: 0 });
+    s.run("references.toc", &json!({"levels": 2})).unwrap();
+    let (start, end) = toc_range(&s).unwrap();
+    assert_eq!(start, 1, "the TOC must immediately follow Intro without an extra blank paragraph");
+    assert_eq!(s.doc.body[0].as_para().map(|p| p.plain_text()).as_deref(), Some("Intro"));
+    assert_eq!(
+        s.sel.focus,
+        Pos { story: StoryRef::Body, path: Path::top(end + 1), off: 0 },
+        "the caret must land in the paragraph right after the TOC"
+    );
+    let below: Vec<String> = s.doc.body[end + 1..].iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect();
+    assert_eq!(below, ["After TOC", "Chapter One", "Body below."]);
+}
+
 /// A settings-based replacement of a table whose last entry is directly followed by a table
 /// (nothing paragraph-shaped in between) must still land the caret in a real paragraph: the
 /// block "after" the table isn't always a paragraph just because it exists.
