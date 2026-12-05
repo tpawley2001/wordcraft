@@ -6,6 +6,7 @@ mod convert_fields;
 mod convert_fields_stories;
 mod convert_filename;
 mod convert_region;
+mod folder_options;
 mod help;
 mod mcp_roots;
 #[cfg(all(unix, not(target_os = "macos")))]
