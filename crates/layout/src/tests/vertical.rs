@@ -599,3 +599,25 @@ fn turned_line_stays_in_its_table_cell() {
         assert!(l.turned_line(&at(cell, 0, 1), None, false, 0).is_none());
     }
 }
+
+/// #9151: Left/Right in vertical text go on across a page break. The last column of a page has
+/// the next page's first column as its next line, and that one has it as its previous line; only
+/// the whole flow's first and last lines have none.
+#[test]
+fn turned_line_crosses_a_page_break() {
+    crate::test_fonts();
+    let mut d = Document::from_text(&vec!["abc"; 400].join("\n"));
+    d.last_section.text_direction = TextDirection::Down;
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2, "the fixture must run onto a second page");
+    let page_of = |i: usize| l.caret_on(&Pos::body(i, 1), 0).map(|c| c.page);
+    let last_on_first = (0..400).take_while(|&i| page_of(i) == Some(0)).last().unwrap();
+    let first_on_second = last_on_first + 1;
+    assert_eq!(page_of(first_on_second), Some(1));
+    let (next, g) = l.turned_line(&Pos::body(last_on_first, 1), None, true, 0).expect("next page's first column");
+    assert_eq!((next.path, next.off), (Path::top(first_on_second), 1));
+    let (prev, _) = l.turned_line(&Pos::body(first_on_second, 1), Some(g), false, 1).expect("previous page's last column");
+    assert_eq!((prev.path, prev.off), (Path::top(last_on_first), 1));
+    assert!(l.turned_line(&Pos::body(0, 1), None, false, 0).is_none());
+    assert!(l.turned_line(&Pos::body(399, 1), None, true, l.pages.len() - 1).is_none());
+}
