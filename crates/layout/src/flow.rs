@@ -142,7 +142,7 @@ fn place_page_text_frame(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
     add_notes(pb, new_notes, &notes, pl.lines.last().map_or(0, |line| line.c1));
     let height = fr.h.map_or(pl.height, |h| if fr.h_exact { h } else { h.max(pl.height) });
     let float = frame_float(&fr);
-    let page = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let page = PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
     let rect = float_rect(Some(page), (pb.col_x(), pb.col_w()), pb.y, width, height, &float);
     let path = [u32::try_from(block).unwrap_or(u32::MAX)];
     if let Some(page) = pb.page() {
@@ -1526,7 +1526,7 @@ impl<'a> Flow<'a> {
         let even = even_gutter_sect(ctx.even_gutter, pb.sect, pb.number);
         let at = ObjFrame {
             page: Some(
-                PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref()),
+                PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref()),
             ),
             col: (x, col_w),
             para_y: if pb.web { y } else { self.anchor_y },
@@ -2339,7 +2339,7 @@ pub(crate) fn place_outline_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragr
     let even = even_gutter_sect(ctx.even_gutter, pb.sect, pb.number);
     let at = ObjFrame {
         page: Some(
-            PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref()),
+            PageFrame { sect: pb.sect, margin_area: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref()),
         ),
         col: (x, width),
         para_y: y,

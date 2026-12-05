@@ -53,7 +53,7 @@ pub(crate) fn footer_body_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea
                 with_pin(ctx, id, sect, page.number, None, |ctx| layout_box(ctx, BoxInput::other(story, &blocks, sect.text_width(), 0, None)).height);
             let y = sect.page_h - sect.footer - h;
             let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
-            let frame = PageFrame { sect, margin_top: None, origin: (x, y), number: page.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
+            let frame = PageFrame { sect, margin_area: None, origin: (x, y), number: page.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
             let (positioned, _, _, pinned) =
                 with_pin(ctx, id, sect, page.number, None, |ctx| layout_box(ctx, BoxInput::other(story, &blocks, sect.text_width(), 0, Some(frame))));
             let mut areas = positioned.page_table_wraps;

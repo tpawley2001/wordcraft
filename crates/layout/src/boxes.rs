@@ -3,7 +3,7 @@ use super::floats::{
     AnchoredFloat, ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, frame_wrap_area, from_page_in_cell, left_out_objects,
     line_drops, place_objects, placed_width, rel_exclusions, settle_line_drops, wrap_area,
 };
-use super::page::PageFrame;
+use super::page::{PageFrame, margin_y};
 use super::placed::Placed;
 use super::table_flow::below;
 use super::{
@@ -557,7 +557,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         {
                             let page = PageFrame {
                                 sect: &pin.sect,
-                                margin_top: pin.margin_top,
+                                margin_area: pin.margin_area,
                                 origin: (pin.origin_x, 0.0),
                                 number: pin.number,
                                 mirror: pin.mirror,
@@ -1031,11 +1031,7 @@ fn box_float_table_rect(
         let s = fr.sect;
         match f.v_rel {
             Anchor::Page => Some((0.0, s.page_h)),
-            Anchor::Margin => {
-                let mut reference = s.clone();
-                reference.margin_top = fr.margin_top.unwrap_or(s.margin_top.abs());
-                Some((reference.margin_top, reference.text_height()))
-            }
+            Anchor::Margin => Some(margin_y(fr)),
             _ => None,
         }
     };
