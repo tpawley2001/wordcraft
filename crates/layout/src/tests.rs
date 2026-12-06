@@ -123,6 +123,7 @@ mod fold;
 mod footnote_notice_room;
 mod footnotes_in_columns;
 mod form_field_shading;
+mod frame_column_width;
 mod frame_page_break;
 mod frame_text_direction;
 mod french_caps;
