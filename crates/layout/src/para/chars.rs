@@ -353,7 +353,9 @@ pub(super) const MISSING_SANS_FONT: &str = "Calibri";
 /// 4. in [`MISSING_ROMAN_FONT`] when the document has a font table that doesn't list the font
 ///    (`Settings::listed_fonts`; measured in Word for Windows 16.0, #7064 row F);
 /// 5. in [`MISSING_SANS_FONT`] when the font table lists it: a swiss font with or without an
-///    alternate, and a modern one with none;
+///    alternate, and a modern one with none. The font's name doesn't change this: a missing
+///    listed font named "Serif", "Mono" or "Code" is drawn in Calibri too (measured in Word for
+///    Windows, Microsoft 365, 2026-12);
 /// 6. under its own name when the document has no Word font table at all (ODT, HTML, Markdown,
 ///    plain text): [`wordcraft_fonts::word::resolve`] picks its metric twin or a serif, mono or
 ///    sans substitute by name.
