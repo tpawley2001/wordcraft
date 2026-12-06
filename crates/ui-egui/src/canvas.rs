@@ -69,10 +69,12 @@ pub use navigation::{nearest_page, page_at, page_to_screen, window_edge};
 use navigation::{on_screen, scrollbar_page_tip, viewed_page};
 #[cfg(test)]
 use pages::{DRAWING_GRID_MAX_LINES, DRAWING_GRID_MIN_PX};
-pub(crate) use pages::{PageKeys, dark_page, keep_thumbnails, page_doc, page_screen_scale, page_thumbnail, preview_sel, screen_render_options};
+pub(crate) use pages::{
+    PageKeys, dark_page, keep_thumbnails, page_doc, page_screen_scale, page_thumbnail, preview_sel, screen_render_options, thumbnail_render_options,
+};
 use pages::{
-    crop_marks, drawing_grid, drawing_grid_from, drawing_grid_step, gridline_segments, page_image, page_key, page_render_options, page_shows,
-    shown_layout, texel_aligned_rect, text_boundaries, view_key, visible_tiles,
+    crop_marks, drawing_grid, drawing_grid_from, drawing_grid_step, frame_lcd, gridline_segments, own_scale, page_image, page_key,
+    page_render_options, page_shows, shown_layout, texel_aligned_rect, text_boundaries, view_key, visible_tiles,
 };
 pub(crate) use reading::turn_read_page;
 #[cfg(test)]
@@ -1305,6 +1307,8 @@ struct PagePaint<'a> {
     shown_view: u64,
     zooming: bool,
     hinted: bool,
+    /// Subpixel text for the page rasters made at the screen's own scale ([`frame_lcd`]).
+    lcd: Option<wordcraft_render::LcdOrder>,
     content_origin: Pos2,
     ppp: f32,
     max_tex: f32,
@@ -1444,6 +1448,7 @@ fn paint_pages(pass: PagePaint<'_>) -> PagePaintOutput {
         shown_view,
         zooming,
         hinted,
+        lcd,
         content_origin,
         ppp,
         max_tex,
@@ -1487,6 +1492,8 @@ fn paint_pages(pass: PagePaint<'_>) -> PagePaintOutput {
         if visible && !tiled && !fresh && !stretched && (forced || rendered < 2 || !app.canvas.textures.contains_key(&i) && rendered < 4) {
             let mut opts = page_render_options(app, dim_body);
             opts.hinting &= hinted;
+            // Subpixel text only on a raster that is the screen's own: scaled, each colour's edge would miss its stripe.
+            opts.lcd = lcd.filter(|_| own_scale(scale_px, geo.scale * ppp));
             // Only on the page it is on: the `Pos` can't match an object of another page.
             opts.display.hide_object = hidden.as_ref().filter(|(page, _)| *page == i).map(|(_, p)| p.clone());
             let img = wordcraft_render::render_page(page_doc(app), page, scale_px, &opts);
@@ -1543,6 +1550,7 @@ fn paint_pages(pass: PagePaint<'_>) -> PagePaintOutput {
                 if !fresh && rendered < 4 {
                     let mut opts = page_render_options(app, dim_body);
                     opts.hinting &= hinted;
+                    opts.lcd = lcd.filter(|_| own_scale(scale_px, geo.scale * ppp));
                     // Only on the page it is on: the `Pos` can't match an object of another page.
                     opts.display.hide_object = hidden.as_ref().filter(|(page, _)| *page == i).map(|(_, p)| p.clone());
                     // The tiny subtraction avoids a 1px overshoot from round-tripping f32
@@ -2140,7 +2148,13 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         let max_tex = ui.ctx().input(|i| i.max_texture_side).min(wordcraft_render::MAX_SIDE as usize).max(1) as f32;
         let content_origin = ui.min_rect().min;
         let hidden = app.canvas.dragged_off_page();
-        let page_view = view_key(app, dim_body, hidden.as_ref().map(|(_, p)| p), hinted);
+        // Subpixel text, where it is asked for and the pages are at rest; a page drawn the other way is another raster.
+        let lcd = frame_lcd(app, ppp, zooming);
+        let page_view = {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (view_key(app, dim_body, hidden.as_ref().map(|(_, p)| p), hinted), lcd).hash(&mut h);
+            h.finish()
+        };
         // The view without the hinting, which a stretched raster may differ in (see `stretched`).
         let shown_view = view_key(app, dim_body, hidden.as_ref().map(|(_, p)| p), true);
         let t0 = crate::now_ms();
@@ -2158,6 +2172,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
             shown_view,
             zooming,
             hinted,
+            lcd,
             content_origin,
             ppp,
             max_tex,
