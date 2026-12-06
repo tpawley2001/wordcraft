@@ -4920,3 +4920,113 @@ fn table_cell_links_with_same_target_stay_in_their_own_cells() {
         assert!(annot_ids.iter().any(|id| id == objr0) && annot_ids.iter().any(|id| id == objr1), "{name}: OBJRs must match page Annots");
     }
 }
+
+fn heading_one_tags(pdf: &hayro_syntax::Pdf) -> usize {
+    use hayro_syntax::object::{Dict, Name, Object};
+
+    fn count(node: Object<'_>) -> usize {
+        match node {
+            Object::Array(array) => array.iter::<Object>().map(count).sum(),
+            Object::Dict(dict) => {
+                let heading = dict.get::<Name>(b"S").is_some_and(|role| role.as_ref() == b"H1");
+                usize::from(heading) + dict.get::<Object>(b"K").map_or(0, count)
+            }
+            _ => 0,
+        }
+    }
+
+    let catalog = pdf.xref().get::<Dict>(pdf.xref().root_id()).unwrap();
+    catalog.get::<Dict>(b"StructTreeRoot").and_then(|tree| tree.get::<Object>(b"K")).map_or(0, count)
+}
+
+/// A split heading has one heading tag, with its continuation read after the intervening footer and header.
+#[test]
+fn spanning_heading_has_one_heading_tag_and_keeps_link_order() {
+    use hayro_syntax::object::{Array, Dict, Name, Object};
+
+    let mut d = Document::new();
+    let linked = |text: &str, target: &str| {
+        Paragraph::with_text(text, CharProps { link: Some(format!("https://{target}.example.com")), ..Default::default() })
+    };
+    let header = d.add_part(wordcraft_doc::PartKind::Header, vec![para_block(linked("Header", "header"))]);
+    let footer = d.add_part(wordcraft_doc::PartKind::Footer, vec![para_block(linked("Footer", "footer"))]);
+    d.last_section.headers.default = Some(header);
+    d.last_section.footers.default = Some(footer);
+    let mut heading = linked("First page\u{c}Second page", "body");
+    heading.props.outline_level = Some(0);
+    d.body = vec![para_block(heading)];
+
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(pdf.pages().len(), 2);
+    let mut expected = Vec::new();
+    for page in pdf.pages().iter() {
+        let annots: Vec<Dict> = page.raw().get::<Array>(b"Annots").unwrap().iter::<Dict>().collect();
+        assert_eq!(annots.len(), 3, "each page has header, body and footer links");
+        // Header and footer are drawn before the body, but read around it.
+        for i in [0, 2, 1] {
+            expected.push(format!("{:?}", annots[i].obj_id().unwrap()));
+        }
+    }
+    fn collect(o: Object<'_>, links: &mut Vec<String>) {
+        match o {
+            Object::Array(a) => a.iter::<Object>().for_each(|o| collect(o, links)),
+            Object::Dict(d) => {
+                if d.get::<Name>(b"Type").is_some_and(|t| t.as_ref() == b"OBJR") {
+                    links.push(format!("{:?}", d.get::<Dict>(b"Obj").unwrap().obj_id().unwrap()));
+                } else if let Some(k) = d.get::<Object>(b"K") {
+                    collect(k, links);
+                }
+            }
+            _ => {}
+        }
+    }
+    let root = pdf.xref().get::<Dict>(pdf.xref().root_id()).unwrap();
+    let tree = root.get::<Dict>(b"StructTreeRoot").unwrap();
+    let mut actual = Vec::new();
+    collect(tree.get::<Object>(b"K").unwrap(), &mut actual);
+    assert_eq!(heading_one_tags(&pdf), 1, "the second page continues the heading text without a duplicate heading tag");
+    assert_eq!(actual, expected, "links must follow page reading order across a split paragraph");
+}
+
+/// A heading after leading page breaks is tagged on the page where its text is, on every page selection.
+#[test]
+fn heading_tag_after_leading_breaks() {
+    for (lead, marker) in [
+        ("\u{c}", None),
+        ("\u{c}\u{c}", None),
+        ("\u{c}", Some(InlineObject::BookmarkStart { name: "leading".into() })),
+        ("\u{c}\u{c}", Some(InlineObject::CommentStart { id: 0 })),
+    ] {
+        let mut d = Document::from_text("Earlier page");
+        let mut heading = Paragraph::with_text(&format!("{lead}Navigation target"), CharProps::default()).styled("Heading1");
+        heading.insert_object(lead.len(), InlineObject::BookmarkStart { name: "target".into() }, &CharProps::default()).unwrap();
+        if let Some(marker) = marker {
+            heading.insert_object(0, marker, &CharProps::default()).unwrap();
+        }
+        d.body.push(para_block(heading));
+        let bytes = export(&d, &PdfOptions::default()).unwrap();
+        let text = extract_text(&bytes);
+        let target = text.iter().position(|t| squash(t).contains("Navigation target")).unwrap();
+        assert!(target > 0, "the heading follows a page break");
+        for pages in [None, Some(vec![target]), Some(vec![target, 0]), Some(vec![0])] {
+            let expected = pages.as_ref().map_or(Some(target), |p| p.iter().position(|i| *i == target));
+            let bytes = export(&d, &PdfOptions { pages, tagged: true, ..Default::default() }).unwrap();
+            let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+            assert_eq!(heading_one_tags(&pdf), usize::from(expected.is_some()), "heading tags follow the visible heading past leading breaks");
+        }
+    }
+}
+
+#[test]
+fn numbered_heading_after_column_break_keeps_heading_tag() {
+    let mut d = Document::from_text("");
+    d.last_section.columns = wordcraft_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: Vec::new() };
+    let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
+    let mut heading = Paragraph::with_text("\u{e}Second column heading", CharProps::default()).styled("Heading1");
+    heading.props.numbering = Some(NumRef { num: list, level: 0 });
+    d.body = vec![para_block(Paragraph::with_text("First column", CharProps::default())), para_block(heading)];
+    let bytes = export(&d, &PdfOptions { tagged: true, ..Default::default() }).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(heading_one_tags(&pdf), 1, "the heading is tagged where its text starts, though its number is drawn before the column break");
+}
