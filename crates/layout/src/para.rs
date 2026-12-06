@@ -64,6 +64,7 @@ pub use model::{
     CellText, ClKind, Cluster, Enclosed, FaceRun, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, NumPart, PARA_MARK_WIDTH, ParaEnv,
     RubyLayout, RunLangs, StyleRun, VisCl,
 };
+pub(crate) use paragraph::effective_para;
 #[cfg(test)]
 pub(crate) use paragraph::glue_objects;
 pub use paragraph::layout_para;

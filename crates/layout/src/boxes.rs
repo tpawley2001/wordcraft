@@ -7,8 +7,8 @@ use super::page::{PageFrame, margin_y};
 use super::placed::Placed;
 use super::table_flow::below;
 use super::{
-    Anchor, Arc, Block, Blocks, Border, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection, Wrap,
-    display, para, table,
+    Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
+    Wrap, display, para, table,
 };
 use wordcraft_doc::props::{BorderLine, BorderShade, BorderStyle};
 
@@ -533,8 +533,10 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 let text_over = hf_over && ctx.doc.settings.compat_mode < 15;
                 let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
-                let cell = table.map(|t| &t.para);
-                let (above, below) = (joined(&ctx.styles, blocks, i, i.checked_sub(1), cell), joined(&ctx.styles, blocks, i, Some(i + 1), cell));
+                let (above, below) = (
+                    joined((ctx.doc, &ctx.styles), blocks, i, i.checked_sub(1), table),
+                    joined((ctx.doc, &ctx.styles), blocks, i, Some(i + 1), table),
+                );
                 let excl_mark = excl.len();
                 // Objects placed from a line after the first start at that line (#3978): placed
                 // again once the lines are known, and the text laid out around them there, until
@@ -621,24 +623,15 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         pl = ctx.para_labelled(p, width, table, &rel, applied, label.clone());
                         relaid = true;
                     }
-                    let room = if above { 0.0 } else { Edges::own(&pl, 0, pl.lines.len()).top };
+                    let room = Edges::grouped(&pl, above, false).top;
                     line_drops(p, &pl, y - para_top, room)
                 };
                 let first = place(&HashMap::new());
                 settle_line_drops(first, place);
-                let mut edges = Edges::own(&pl, 0, pl.lines.len());
-                if above {
-                    edges.top = 0.0;
-                    edges.draw[0] = false;
-                }
-                if below {
-                    edges.bottom = 0.0;
-                    edges.draw[1] = false;
-                }
-                edges.joined = [above, below];
+                let mut edges = Edges::grouped(&pl, above, below);
                 let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0)) + edges.top;
                 if above {
-                    edges.up = (y + lead - prev_end).max(0.0);
+                    edges.up = (y + lead - edges.top - prev_end).max(0.0);
                 }
                 prev_end = push_para(&mut items, (story, &path), &pl, (0, pl.lines.len()), (0.0, y + lead), width, edges);
                 // Pictures, shapes and text boxes: drawn, their areas and text boxes' text.
@@ -1189,16 +1182,22 @@ pub(crate) fn fit_box_past(items: Vec<Placed>, height: f32, margin: f32) -> Vec<
 /// borders, Word compares the right indents and the leftmost text edge, `min(left, left + first)`
 /// (the first line or the hanging lines, whichever starts further left), not the left indents: a
 /// hanging-indent paragraph whose hanging lines meet its neighbours' text edge stays in their box
-/// (Microsoft 365 Word, measured on RTF probes).
+/// (Microsoft 365 Word, measured on RTF probes). The indents are compared as laid out, list
+/// level indents included ([`para::effective_para`]); a framed paragraph stands apart.
 fn border_group(
-    styles: &wordcraft_doc::resolve::StyleResolver<'_>,
+    (doc, styles): (&Document, &wordcraft_doc::resolve::StyleResolver<'_>),
     a: &Paragraph,
     b: &Paragraph,
-    table: Option<&wordcraft_doc::props::ParaProps>,
+    table: Option<&para::CellText>,
 ) -> bool {
-    let (a, b) = (styles.resolve_para_in(&a.props, table), styles.resolve_para_in(&b.props, table));
+    let cell = table.map(|t| &t.para);
+    let (ra, rb) = (styles.resolve_para_in(&a.props, cell), styles.resolve_para_in(&b.props, cell));
+    if ra.borders.is_none() || ra.frame.is_some() || rb.frame.is_some() || ra.borders != rb.borders {
+        return false;
+    }
+    let (a, b) = (para::effective_para(doc, styles, a, table), para::effective_para(doc, styles, b, table));
     let text_edge = |p: &wordcraft_doc::resolve::ResolvedPara| p.indent_left.min(p.indent_left + p.indent_first);
-    a.borders.is_some() && a.borders == b.borders && (text_edge(&a) - text_edge(&b)).abs() < 0.01 && a.indent_right == b.indent_right
+    (text_edge(&a) - text_edge(&b)).abs() < 0.01 && a.indent_right == b.indent_right
 }
 
 /// Whether paragraph `i` of `blocks` and the one at `j` are of one border group. The empty
@@ -1206,13 +1205,15 @@ fn border_group(
 /// paragraph holding a joined chain's text groups with the paragraph beyond them, and they group
 /// with nothing. Where the chain's last paragraph keeps its own borders on its lines (below
 /// compatibility mode 15, [`crate::join::boxed_stand_in`]), it is that paragraph that groups
-/// with the paragraph after the chain.
+/// with the paragraph after the chain. A section break ends a group, and so does a paragraph
+/// mark tracked as deleted on either side (a paragraph deleted whole may be left out, drawing no
+/// borders).
 pub(crate) fn joined(
-    styles: &wordcraft_doc::resolve::StyleResolver<'_>,
+    doc: (&Document, &wordcraft_doc::resolve::StyleResolver<'_>),
     blocks: &Blocks,
     i: usize,
     j: Option<usize>,
-    table: Option<&wordcraft_doc::props::ParaProps>,
+    table: Option<&para::CellText>,
 ) -> bool {
     let stand_in = |k: usize| matches!(blocks.get(k).map(|b| &**b), Some(Block::Para(p)) if crate::join::stand_in(p));
     if stand_in(i) {
@@ -1235,8 +1236,11 @@ pub(crate) fn joined(
         Some(k) => (i, Some(k)),
         None => (i, j),
     };
-    match (blocks.get(a).map(|b| &**b), b.and_then(|j| blocks.get(j)).map(|b| &**b)) {
-        (Some(Block::Para(a)), Some(Block::Para(b))) => border_group(styles, a, b, table),
+    let Some(b) = b.filter(|&b| b != a) else { return false };
+    match (blocks.get(a.min(b)).map(|b| &**b), blocks.get(a.max(b)).map(|b| &**b)) {
+        (Some(Block::Para(up)), Some(Block::Para(down))) => {
+            up.section.is_none() && up.mark.del.is_none() && down.mark.del.is_none() && border_group(doc, up, down, table)
+        }
         _ => false,
     }
 }
@@ -1253,14 +1257,47 @@ fn box_runs(pl: &ParaLayout) -> Vec<(usize, Option<wordcraft_doc::props::Borders
     runs
 }
 
-/// The room a paragraph's top or bottom border takes in the text flow: its distance from the
+/// The room a paragraph's top, bottom or between border takes in the text flow: its distance from the
 /// text plus its whole band (Word: a triple 1 pt border takes 5 pt, a thin-thick large gap 3 pt
 /// one 5.25 pt). A width-0 border, drawn at the thinnest line, takes only its distance.
 fn border_room(b: Option<Border>) -> f32 {
     b.filter(Border::is_drawn).map_or(0.0, |b| {
-        let extent = b.space + b.drawn_width();
-        if extent.is_finite() { extent.max(0.0) } else { 0.0 }
+        let (space, width) = border_parts(&b);
+        space + width
     })
+}
+
+/// Most room a paragraph border takes from the text, points (distance plus band).
+const MAX_BORDER_ROOM: f32 = 64.0;
+
+/// `b` with its distance and width clamped as [`border_parts`] clamps them, for drawing.
+fn tame(b: Border) -> Border {
+    if !b.is_drawn() {
+        return b;
+    }
+    let clamp = |v: f32| if v.is_finite() { v.clamp(0.0, MAX_BORDER_ROOM) } else { 0.0 };
+    Border { width: clamp(b.width), space: clamp(b.space).min(MAX_BORDER_ROOM - clamp(b.width)), ..b }
+}
+
+/// [`tame`] on each of a paragraph's borders.
+fn tame_borders(b: wordcraft_doc::props::Borders) -> wordcraft_doc::props::Borders {
+    let t = |o: Option<Border>| o.map(tame);
+    wordcraft_doc::props::Borders {
+        top: t(b.top),
+        left: t(b.left),
+        bottom: t(b.bottom),
+        right: t(b.right),
+        between: t(b.between),
+        inside_v: t(b.inside_v),
+    }
+}
+
+/// A border's distance from the text and its drawn band, clamped (hostile values from files and
+/// commands): never negative, together at most [`MAX_BORDER_ROOM`].
+fn border_parts(b: &Border) -> (f32, f32) {
+    let clamp = |v: f32| if v.is_finite() { v.clamp(0.0, MAX_BORDER_ROOM) } else { 0.0 };
+    let width = clamp(b.drawn_width());
+    (clamp(b.space).min(MAX_BORDER_ROOM - width), width)
 }
 
 /// How far beyond its distance a paragraph's left or right border's inner edge lies from the
@@ -1289,6 +1326,8 @@ pub(crate) struct Edges {
     pub(crate) up: f32,
     pub(crate) joined: [bool; 2],
     pub(crate) draw: [bool; 2],
+    /// The top edge is the group's between border (ECMA-376 Part 1 §17.3.1.5), not the top border.
+    pub(crate) between: bool,
 }
 
 impl Edges {
@@ -1303,8 +1342,65 @@ impl Edges {
             up: 0.0,
             joined: [false; 2],
             draw: [l0 == 0, l1 >= pl.lines.len()],
+            between: false,
         }
     }
+    /// A whole paragraph in its border group: joined to the paragraph `above` it, the between
+    /// border takes the top border's place (taking room like it; not verified against Word: no
+    /// public reference uses `w:between`), and joined to the one below, no bottom border.
+    pub(crate) fn grouped(pl: &ParaLayout, above: bool, below: bool) -> Edges {
+        let mut e = Edges::own(pl, 0, pl.lines.len());
+        if above {
+            e.top = border_room(pl.rp.borders.and_then(|b| b.between));
+            e.between = true;
+        }
+        if below {
+            e.bottom = 0.0;
+            e.draw[1] = false;
+        }
+        e.joined = [above, below];
+        e
+    }
+}
+
+/// The end of a border group below member `pl` (its text ending at `x`, `end`, the box `width`
+/// wide), should the next member start another page or column: Word ends the group there, so the
+/// bottom border goes below it, the side lines (and the shading) reaching down to it. shortcut: the
+/// rule's room (its distance plus width, up to [`MAX_BORDER_ROOM`]) isn't reserved against the
+/// body bottom, so it may reach into the bottom margin; reserve it once a Word comparison shows
+/// Word does.
+pub(crate) fn group_end(pl: &ParaLayout, x: f32, width: f32, end: f32) -> Vec<Placed> {
+    let (_, borders, shading) = box_runs(pl).pop().unwrap_or((0, pl.rp.borders, pl.rp.shading));
+    let Some(b) = borders.map(tame_borders) else { return Vec::new() };
+    let Some(t) = b.bottom.filter(Border::is_drawn) else { return Vec::new() };
+    let (left, right) = text_x(pl, x, width);
+    let (lx, rx) = (left - side_border_room(b.left), right + side_border_room(b.right));
+    let (space, w) = border_parts(&t);
+    let mut close = Vec::new();
+    if let Some(c) = shading {
+        let (sl, sr) = shading_x(Some(&b), (left, right), (lx, rx));
+        close.push(Placed::Fill { rect: Rect::new(sl, end, sr - sl, space + w), color: c });
+    }
+    let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| border_parts(&t).1 / 2.0);
+    let (cl, cr) = (lx + half(b.left), rx - half(b.right));
+    box_rules(&mut close, (cl, end, cr, end + space + w / 2.0), [None, Some(t), b.left, b.right], [true, false]);
+    close
+}
+
+/// The left and right text edges of a paragraph's box placed at `x` in a `width` wide column:
+/// indents are logical, a right-to-left paragraph's start indent (and hanging indent) is on the right.
+fn text_x(pl: &ParaLayout, x: f32, width: f32) -> (f32, f32) {
+    let start = pl.rp.indent_left.min(pl.rp.indent_left + pl.rp.indent_first);
+    let (li, ri) = if pl.rp.bidi { (pl.rp.indent_right, start) } else { (start, pl.rp.indent_right) };
+    (x + li, x + width - ri)
+}
+
+/// The left and right of a paragraph's shading: out to the side borders' outer edges `(lx, rx)`,
+/// and at least the left border's distance past the text edges `(left, right)` (4 pt without a
+/// left border); none past the text edges without borders.
+fn shading_x(borders: Option<&wordcraft_doc::props::Borders>, (left, right): (f32, f32), (lx, rx): (f32, f32)) -> (f32, f32) {
+    let pad = borders.map(|b| b.left.map_or(4.0, |l| border_parts(&l).0)).unwrap_or(0.0);
+    (lx.min(left - pad), rx.max(right + pad))
 }
 
 /// Paragraph lines plus their shading and borders; returns the bottom of the lines. The
@@ -1361,35 +1457,42 @@ struct Piece {
 /// The shading (into `fills`) and border lines (into `rules`) of `piece` of `pl`.
 fn push_box(fills: &mut Vec<Placed>, rules: &mut Vec<Placed>, pl: &ParaLayout, piece: Piece) {
     let Piece { lines: (l0, l1), at: (x, y), width, edges: e, borders, shading } = piece;
+    // Hostile sizes (from files and commands) are drawn clamped, as they take room.
+    let borders = borders.map(tame_borders);
     let (Some(first), Some(last)) = (pl.lines.get(l0), l1.checked_sub(1).and_then(|k| pl.lines.get(k))) else {
         return;
     };
     let h = last.top + last.height - first.top;
-    // Indents are logical: a right-to-left paragraph's start indent (and hanging indent) is on the right.
-    let start = pl.rp.indent_left.min(pl.rp.indent_left + pl.rp.indent_first);
-    let (li, ri) = if pl.rp.bidi { (pl.rp.indent_right, start) } else { (start, pl.rp.indent_right) };
-    let left = x + li;
-    let right = x + width - ri;
+    let (left, right) = text_x(pl, x, width);
     let (top, bottom) = (y - e.top - e.up, y + h + e.bottom);
     // The outer edges of the side borders.
     let sides = borders.unwrap_or_default();
     let (lx, rx) = (left - side_border_room(sides.left), right + side_border_room(sides.right));
     if let Some(c) = shading {
-        let pad = borders.as_ref().map(|b| b.left.map(|l| l.space).unwrap_or(4.0)).unwrap_or(0.0);
-        let (sl, sr) = (lx.min(left - pad), rx.max(right + pad));
+        let (sl, sr) = shading_x(borders.as_ref(), (left, right), (lx, rx));
         fills.push(Placed::Fill { rect: Rect::new(sl, top, sr - sl, bottom - top), color: c });
     }
     if let Some(b) = &borders {
         // All four lines lie beyond their distance from the text, the side lines 1.5 pt further
         // ([`SIDE_BORDER_GAP`]; `lx`, `rx`: their outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
-        let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.drawn_width() / 2.0);
+        let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| border_parts(&t).1 / 2.0);
         let (cl, cr) = (lx + half(b.left), rx - half(b.right));
         // A line with width takes room where it is drawn; a width-0 one is drawn where `e` says.
         let here = |t: &Border, room: f32, draw: bool| if t.is_visible() { room > 0.0 } else { draw && t.is_drawn() };
-        let tb = b.top.filter(|t| here(t, e.top, e.draw[0]));
+        let tb = b.top.filter(|t| !e.between && here(t, e.top, e.draw[0]));
         let bb = b.bottom.filter(|t| here(t, e.bottom, e.draw[1]));
-        let ty = tb.map_or(top, |t| y - t.space - t.drawn_width() / 2.0);
-        let by = bb.map_or(bottom, |t| y + h + t.space + t.drawn_width() / 2.0);
+        let beyond = |t: &Border| {
+            let (space, width) = border_parts(t);
+            space + width / 2.0
+        };
+        // A group member after the first has the between border above it, in the top border's
+        // place, across to the side lines' outer edges; the side lines run on up through it.
+        if let Some(t) = b.between.filter(|t| e.between && here(t, e.top, e.draw[0])) {
+            let my = y - beyond(&t);
+            rules.push(Placed::Rule { x0: lx, y0: my, x1: rx, y1: my, border: t });
+        }
+        let ty = tb.map_or(top, |t| y - beyond(&t));
+        let by = bb.map_or(bottom, |t| y + h + beyond(&t));
         // Beside a float, the top and bottom lines stop where the text stops (Word): each line
         // of the first and last row that a float narrowed gives a piece of the rule, ending at
         // that line's edge on the float's side. Indents alone never shorten it.
