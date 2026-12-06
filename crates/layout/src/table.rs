@@ -1390,13 +1390,25 @@ pub(crate) fn float(ctx: &Ctx, t: &Table) -> Option<TableFloat> {
 /// for Windows). The same goes before mode 15 for the offset of the text frame a table stands in:
 /// in Word for Windows' print of a framed table in mode 11 the first cell's text starts at the
 /// frame's offset, in mode 15 the table's border does. A right-to-left table (`w:bidiVisual`)
-/// has its left edge at the offset in every mode: Word moves it by neither a cell margin nor the
-/// indent nor a border (#8517).
+/// has its left edge at the offset before Word 2013 layout: Word moves it by neither a cell
+/// margin nor the indent nor a border (#8517). From it Word moves it by the `w:left` borders of
+/// its first row's first and last cells, as XML names them (the first cell's is drawn on the
+/// table's right): out by half the last cell's, and in by 0.72 pt when the first cell has none
+/// (#8949, measured in Word for Windows).
 pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
-    if float(ctx, t).is_none() || t.props.bidi_visual {
+    if float(ctx, t).is_none() {
         return 0.0;
     }
     let own_float = t.props.float.is_some();
+    if t.props.bidi_visual {
+        if ctx.doc.settings.compat_mode < 15 || !own_float || cell_spacing(t, t.rows.first()).is_some() {
+            return 0.0;
+        }
+        let borders = float_borders(ctx, t);
+        let last = t.rows.first().map_or(0, |r| r.cells.len().saturating_sub(1));
+        let start = if first_row_left_border(t, &borders, 0) > 0.0 { 0.0 } else { RTL_FLOAT_BARE_START };
+        return first_row_left_border(t, &borders, last) / 2.0 - start;
+    }
     if ctx.doc.settings.compat_mode < 15 {
         let indent = if own_float { t.props.indent.filter(|i| i.is_finite()).unwrap_or(0.0) } else { 0.0 };
         return first_cell_left_inset(ctx, t) - indent;
@@ -1405,12 +1417,21 @@ pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
     if !own_float || cell_spacing(t, t.rows.first()).is_some() {
         return 0.0;
     }
+    -first_row_left_border(t, &float_borders(ctx, t), 0) / 2.0
+}
+
+/// A floating table's borders: its style's with its own over them.
+fn float_borders(ctx: &Ctx, t: &Table) -> Borders {
     let mut borders = table_style(ctx, t).and_then(|s| s.parts.borders).unwrap_or_default();
     if let Some(own) = t.props.borders {
         borders.overlay(&own);
     }
-    -half_edge_border(t, &borders)
+    borders
 }
+
+/// How far in Word (from mode 15) moves a floating right-to-left table whose first cell has no
+/// `w:left` border, in points (measured in Word for Windows, #8949).
+const RTL_FLOAT_BARE_START: f32 = 0.72;
 
 /// The halves of a table's outer borders, as its first row's cells draw them, that stand outside
 /// its edges; with spacing between cells the borders stand inside them (`spaced_x`), so none.
@@ -1505,14 +1526,16 @@ fn first_row_side(t: &Table, style: Option<&TableStyleProps>, ncols: usize, tbor
     if end { last } else { start }
 }
 
-/// Half the left border of a table's first cell, which Word (from mode 15) moves the table in by:
-/// the cell's own border, else its row's `w:tblPrEx` one, else the table's (`borders`, with its
-/// style's).
-fn half_edge_border(t: &Table, borders: &Borders) -> f32 {
+/// The width of the `w:left` border of cell `cell` in a table's first row: the cell's own border,
+/// else its row's `w:tblPrEx` one, else the table's (`borders`, with its style's). The table's is
+/// its left border for the first cell and its inside vertical one for the others. Word (from
+/// mode 15) moves a floating table in by half the first cell's.
+fn first_row_left_border(t: &Table, borders: &Borders, cell: usize) -> f32 {
     let row = t.rows.first();
-    let own = row.and_then(|r| r.cells.first()).and_then(|c| c.props.borders.and_then(|b| b.left));
-    let exception = row.and_then(|r| r.props.exceptions.as_ref()).and_then(|e| e.borders).and_then(|b| b.left);
-    own.or(exception).or(borders.left).filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0) / 2.0)
+    let table_side = |b: Borders| if cell == 0 { b.left } else { b.inside_v };
+    let own = row.and_then(|r| r.cells.get(cell)).and_then(|c| c.props.borders.and_then(|b| b.left));
+    let exception = row.and_then(|r| r.props.exceptions.as_ref()).and_then(|e| e.borders).and_then(table_side);
+    own.or(exception).or(table_side(*borders)).filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0))
 }
 
 /// The area text keeps clear of around a floating table, as its frame wraps text: none for a
