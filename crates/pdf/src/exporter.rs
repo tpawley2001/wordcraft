@@ -642,8 +642,8 @@ impl Exporter<'_> {
                         me.link_owner = None;
                     });
                 }
-                Placed::Lines { story, path, para, l0, .. } => {
-                    let idx = self.entry(*story, path, para);
+                Placed::Lines { story, path, para, l0, l1, .. } => {
+                    let idx = self.entry(*story, path, para, *l0..*l1);
                     self.inline_owner = Some(idx);
                     self.anchor = Some((*story, path.0.clone()));
                     for d in &draws {
@@ -716,21 +716,35 @@ impl Exporter<'_> {
     /// The structure entry for a paragraph on this page (created on first sight, in reading order).
     /// A paragraph's continuation on a later page gets an entry of its own, so the previous
     /// page's footer links and this page's header links are read before the continued text.
-    fn entry(&mut self, story: StoryRef, path: &DocPath, pl: &wordcraft_layout::para::ParaLayout) -> usize {
-        if let Some(i) = self.tag_index.get(&(story, path.clone()))
-            && self.tags.get(*i).is_some_and(|e| e.read.0 == self.read.0)
+    fn entry(&mut self, story: StoryRef, path: &DocPath, pl: &wordcraft_layout::para::ParaLayout, lines: std::ops::Range<usize>) -> usize {
+        // Only the piece holding a heading's first visible line is the heading: a continuation on
+        // a later page, or a leading page or column break placed apart from its text, is not.
+        let heading: Option<TagKind> = match pl.rp.outline_level {
+            Some(l) if l < 6 && lines.contains(&nav::first_heading_line(pl)) => {
+                let title = self.doc.para(story, path).map(|p| self.title_text(p, pl).trim().chars().take(200).collect::<String>());
+                Some(Tag::Hn(NonZeroU16::new(u16::from(l) + 1).unwrap_or(NonZeroU16::MIN), title).into())
+            }
+            _ => None,
+        };
+        if let Some(i) = self.tag_index.get(&(story, path.clone())).copied()
+            && let Some(e) = self.tags.get_mut(i)
+            && e.read.0 == self.read.0
         {
-            return *i;
+            // A break-only piece in an earlier column can already have opened this page's entry:
+            // empty, or holding only the list number the layout still draws before the break.
+            if let Some(kind) = heading
+                && !matches!(e.kind, TagKind::Hn(..))
+            {
+                e.kind = kind;
+                if e.children.is_empty() {
+                    e.read = self.read;
+                }
+            }
+            return i;
         }
         // The outline level as layout resolved it (a table style's paragraph formatting included),
         // the same one that decides below whether a numbered paragraph is a list item.
-        let kind: TagKind = match pl.rp.outline_level {
-            Some(l) if l < 6 => {
-                let title = self.doc.para(story, path).map(|p| self.title_text(p, pl).trim().chars().take(200).collect::<String>());
-                Tag::Hn(NonZeroU16::new(u16::from(l) + 1).unwrap_or(NonZeroU16::MIN), title).into()
-            }
-            _ => Tag::P.into(),
-        };
+        let kind = heading.unwrap_or_else(|| Tag::P.into());
         // A numbered or bulleted paragraph that shows its label is a list item (a numbered
         // heading stays a heading).
         let list = match (pl.rp.outline_level, pl.rp.numbering) {
