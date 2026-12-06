@@ -39,6 +39,11 @@ pub(super) fn comments(app: &mut WordApp, ui: &mut Ui) {
                 // Editable comment text (one undo step per edit, like the balloons).
                 comment_editor(app, ui, id, None, false);
                 let open_key = egui::Id::unique(("comment_reply_open", document, id));
+                // A resolved thread takes no reply until it is reopened (#8951); an open reply
+                // field closes, its draft kept.
+                if c.thread_resolved {
+                    ui.data_mut(|d| d.remove::<bool>(open_key));
+                }
                 let mut replying = ui.data(|d| d.get_temp::<bool>(open_key)).unwrap_or(false);
                 ui.horizontal(|ui| {
                     if ui.small_button(tl!("Go to")).clicked()
@@ -46,7 +51,7 @@ pub(super) fn comments(app: &mut WordApp, ui: &mut Ui) {
                     {
                         let _ = app.run("caret.set", json!({"pos": a}));
                     }
-                    if ui.small_button(tl!("Reply")).clicked() {
+                    if !c.thread_resolved && ui.small_button(tl!("Reply")).clicked() {
                         replying = true;
                         ui.data_mut(|d| d.insert_temp(open_key, true));
                         ui.data_mut(|d| d.insert_temp(egui::Id::unique(("comment_reply_focus", document, id)), true));
@@ -78,6 +83,8 @@ struct CommentCard {
     author: String,
     reply: bool,
     resolved: bool,
+    /// The thread's state: its first comment's (#8951).
+    thread_resolved: bool,
     anchor: Option<wordcraft_doc::Pos>,
 }
 
@@ -100,7 +107,9 @@ fn cached_comments(app: &mut WordApp) -> CommentCards {
                 .into_iter()
                 .filter_map(|(id, anchor)| {
                     let c = app.session.doc.comments.get(&id)?;
-                    Some(CommentCard { id, author: c.author.clone(), reply: c.parent.is_some(), resolved: c.resolved, anchor })
+                    let root = wordcraft_engine::cmd::review::thread_root_id(&app.session, id);
+                    let thread_resolved = app.session.doc.comments.get(&root).is_some_and(|r| r.resolved);
+                    Some(CommentCard { id, author: c.author.clone(), reply: c.parent.is_some(), resolved: c.resolved, thread_resolved, anchor })
                 })
                 .collect(),
         );
