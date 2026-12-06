@@ -190,4 +190,6 @@ mod tests;
 #[cfg(test)]
 mod tests_comment_ranges;
 #[cfg(test)]
+mod tests_reply_resolved;
+#[cfg(test)]
 mod tests_track_formatting;
