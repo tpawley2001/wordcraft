@@ -274,7 +274,7 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
             m.added = true;
             m.restore(&mut app.session);
             let _ = app.session.run("select.add", &json!({"anchor": m.start, "focus": pos}));
-            app.session.page_hint = page;
+            app.session.set_page_hint(page);
             app.canvas.caret_visible_since = crate::now_ms();
         }
     } else if app.canvas.dragging
@@ -305,7 +305,7 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
             d.last = pos.clone();
             let params = json!({"unit": d.unit, "start": d.start, "end": d.end, "pos": pos});
             let _ = app.run("select.dragUnit", params);
-            app.session.page_hint = page;
+            app.session.set_page_hint(page);
             app.canvas.caret_visible_since = crate::now_ms();
         }
     } else if app.canvas.dragging && ui.input(|i| i.pointer.primary_down()) {
@@ -336,7 +336,7 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
                 }
                 app.canvas.plain_drag = Some((press, pos));
             }
-            app.session.page_hint = page;
+            app.session.set_page_hint(page);
             app.canvas.caret_visible_since = crate::now_ms();
         }
         // The pointer was clamped into the viewport above, so when the edge auto-scroll moves the
@@ -471,7 +471,7 @@ fn handle_primary_press(
             if let Some(pos) = app.session.layout().hit_with(page, x, y, to, app.canvas.straight_box) {
                 app.session.sel = wordcraft_engine::Selection::caret(pos);
             }
-            app.session.page_hint = page;
+            app.session.set_page_hint(page);
         }
         return true;
     }
@@ -489,7 +489,7 @@ fn handle_primary_press(
     {
         app.session.sel = wordcraft_engine::Selection::caret(at);
         let _ = app.run("equation.edit", json!({"pos": serde_json::to_value(&inner).unwrap_or_default(), "extend": mods.shift}));
-        app.session.page_hint = page;
+        app.session.set_page_hint(page);
         app.canvas.dragging = true;
         app.canvas.math_drag = true;
         return true;
@@ -515,7 +515,7 @@ fn handle_primary_press(
         && let Some(line) = layout.selection_bar_at(page, x, y)
     {
         app.canvas.column_drag = None;
-        app.session.page_hint = page;
+        app.session.set_page_hint(page);
         let lj = serde_json::to_value(&line).unwrap_or_default();
         let (unit, start, end) = if mods.shift {
             let anchor = app.session.sel.anchor.clone();
@@ -554,7 +554,7 @@ fn handle_primary_press(
         && let Some((path, level)) = layout.label_at(page, x, y, story)
     {
         app.canvas.column_drag = None;
-        app.session.page_hint = page;
+        app.session.set_page_hint(page);
         let at = Pos { story, path, off: 0 };
         let pj = serde_json::to_value(&at).unwrap_or_default();
         let _ = app.run("caret.set", json!({"pos": pj}));
@@ -601,7 +601,7 @@ fn handle_primary_press(
         app.canvas.dragging = false;
         app.canvas.column_drag = None;
         app.canvas.unit_drag = None;
-        app.session.page_hint = page;
+        app.session.set_page_hint(page);
         return true;
     }
     let Some((pos, upstream)) = layout.hit_with_affinity(page, x, y, story, app.canvas.straight_box) else { return true };
@@ -630,7 +630,7 @@ fn handle_primary_press(
             m.clicks = 2;
             m.added = true;
             app.canvas.multi_drag = Some(m);
-            app.session.page_hint = page;
+            app.session.set_page_hint(page);
             app.canvas.dragging = true;
             return true;
         }
@@ -638,7 +638,7 @@ fn handle_primary_press(
             let (sel, column) = (app.session.sel.clone(), app.session.column.clone());
             app.canvas.multi_drag = Some(MultiDrag { sel, column, start: pos.clone(), at: p, last: pos, added: false, clicks: 1 });
             app.canvas.column_drag = None;
-            app.session.page_hint = page;
+            app.session.set_page_hint(page);
             app.canvas.dragging = true;
             return true;
         }
@@ -646,7 +646,7 @@ fn handle_primary_press(
     // Alt+drag selects a column (block) of text.
     if mods.alt && !mods.shift && !mods.command {
         let _ = app.run("caret.set", json!({"pos": pj}));
-        app.session.page_hint = page;
+        app.session.set_page_hint(page);
         app.canvas.column_drag = Some(((page, x, y), (page, x, y)));
         app.canvas.dragging = true;
         return true;
@@ -662,7 +662,7 @@ fn handle_primary_press(
     {
         let _ = app.run("caret.set", json!({"pos": pj}));
         app.session.sel = sel;
-        app.session.page_hint = page;
+        app.session.set_page_hint(page);
         app.canvas.dragging = true;
         return true;
     }
@@ -685,7 +685,7 @@ fn handle_primary_press(
         let at = app.session.sel.focus.clone();
         app.canvas.plain_drag = Some((at.clone(), at));
     }
-    app.session.page_hint = page;
+    app.session.set_page_hint(page);
     app.canvas.dragging = true;
     // Format painter applies on mouse up
     false
@@ -828,7 +828,7 @@ fn skip_equation_or_outline(app: &mut WordApp, pointer: &PagePointer<'_>) -> boo
             let _ = app.run("outline.toggle", json!({ "block": block }));
         } else if ui.input(|i| i.pointer.primary_pressed()) && resp.contains_pointer() {
             let _ = app.run("outline.selectSubtree", json!({ "block": block }));
-            app.session.page_hint = *page;
+            app.session.set_page_hint(*page);
         }
         return true;
     }

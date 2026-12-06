@@ -390,6 +390,17 @@ impl Session {
         self.drop_stale_carried();
     }
 
+    /// Entering a header or footer from the body keeps the body selection to go back to; back in
+    /// the body, a header or footer entered next starts its own return position and section, so
+    /// a stale one cannot steer its section commands (#5855).
+    fn track_hf_entry(&mut self, sel_before: &Selection) {
+        if sel_before.focus.story == StoryRef::Body && self.in_header_footer() {
+            self.hf_return = Some(sel_before.clone());
+        } else if sel_before.focus.story != StoryRef::Body && !self.in_header_footer() {
+            self.hf_section = None;
+        }
+    }
+
     fn finish_success(&mut self, context: SuccessContext<'_>) {
         let SuccessContext {
             id,
@@ -533,9 +544,7 @@ impl Session {
         if !self.ime_origin && !no_op && (ime_outcome.content_changed || ime_outcome.state_changed || (!ime_outcome.classified && mutates)) {
             self.pending_ime_application_change = true;
         }
-        if sel_before.focus.story == StoryRef::Body && self.in_header_footer() {
-            self.hf_return = Some(sel_before.clone());
-        }
+        self.track_hf_entry(sel_before);
         // A selection command that moves the insertion point ends the typing group, like
         // caret movement: typing, Select, typing are two undo steps (#419). So does a move of
         // the equation caret, which leaves `sel` on the equation.

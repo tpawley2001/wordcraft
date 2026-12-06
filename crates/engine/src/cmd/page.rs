@@ -291,8 +291,51 @@ fn manual_hyphenation(s: &mut Session, v: &Value) -> CmdResult {
     Ok(best.map(|(_, v)| v).unwrap_or_else(|| json!({"done": true})))
 }
 
-fn section_of_part(s: &Session, id: u32) -> usize {
+/// Whether `sec` displays header/footer part `id` (directly or inherited from an earlier section).
+pub(crate) fn section_uses_hf_part(sections: &[(usize, &SectionProps)], sec: usize, id: u32) -> bool {
+    let slice = sections.get(..=sec).unwrap_or(sections);
+    [
+        slice.iter().rev().find_map(|(_, sp)| sp.headers.default),
+        slice.iter().rev().find_map(|(_, sp)| sp.headers.first),
+        slice.iter().rev().find_map(|(_, sp)| sp.headers.even),
+        slice.iter().rev().find_map(|(_, sp)| sp.footers.default),
+        slice.iter().rev().find_map(|(_, sp)| sp.footers.first),
+        slice.iter().rev().find_map(|(_, sp)| sp.footers.even),
+    ]
+    .contains(&Some(id))
+}
+
+/// Resolve the section index associated with a header, footer, or note part `id`.
+pub(crate) fn section_of_part(s: &Session, id: u32) -> usize {
     let sections = s.doc.sections();
+    if s.doc.parts.get(&id).is_some_and(|p| matches!(p.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer)) {
+        let uses_hf = |sec: usize| section_uses_hf_part(&sections, sec, id);
+        // The section of the page whose header or footer was opened decides: a footer inherited from
+        // an earlier section still belongs to the later section that shows it. It is kept apart
+        // from the page hint because a taller footer can repaginate the pages under it.
+        if let Some(sec) = s.hf_section.map(|sec| sec.min(sections.len().saturating_sub(1)))
+            && uses_hf(sec)
+        {
+            return sec;
+        }
+        // Entered without a page (Insert › Header, a page number): the page the hint names.
+        if let Some(pg) = s.cached_layout().and_then(|l| l.pages.get(s.page_hint)) {
+            let sec = pg.section.min(sections.len().saturating_sub(1));
+            if uses_hf(sec) {
+                return sec;
+            }
+        }
+        // Neither names a section that uses it (a stale page hint): the body position the header
+        // was entered from.
+        if let Some(ret) = &s.hf_return
+            && ret.focus.story == wordcraft_doc::StoryRef::Body
+        {
+            let sec = s.doc.section_index_of(ret.focus.path.0.first().copied().unwrap_or(0) as usize);
+            if uses_hf(sec) {
+                return sec;
+            }
+        }
+    }
     for (i, (_, sp)) in sections.iter().enumerate() {
         if [sp.headers.default, sp.headers.first, sp.headers.even, sp.footers.default, sp.footers.first, sp.footers.even].contains(&Some(id)) {
             return i;
@@ -310,12 +353,22 @@ fn section_of_part(s: &Session, id: u32) -> usize {
     0
 }
 
+/// [`Session::hf_section`] when it still names a section that shows header or footer `id`.
+fn open_hf_section(s: &Session, id: u32) -> Option<usize> {
+    let sections = s.doc.sections();
+    let sec = s.hf_section?.min(sections.len().saturating_sub(1));
+    section_uses_hf_part(&sections, sec, id).then_some(sec)
+}
+
 pub fn section_index_of_focus(s: &Session) -> usize {
     match s.sel.focus.story {
         wordcraft_doc::StoryRef::Body => s.doc.section_index_of(s.sel.focus.path.0.first().copied().unwrap_or(0) as usize),
         // A header or footer may be stored on an earlier section (sections link to the previous
         // one by default), so the section of the page it is edited on names it, not the part.
-        wordcraft_doc::StoryRef::Part(id) => s.page_hint_section(id).unwrap_or_else(|| section_of_part(s, id)),
+        wordcraft_doc::StoryRef::Part(id) => open_hf_section(s, id)
+            // A layout made before an edit may name a section that is gone or no longer shows it.
+            .or_else(|| s.page_hint_section(id).filter(|sec| section_uses_hf_part(&s.doc.sections(), *sec, id) && *sec < s.doc.sections().len()))
+            .unwrap_or_else(|| section_of_part(s, id)),
     }
 }
 
@@ -330,6 +383,11 @@ pub fn section_block(s: &Session, idx: usize) -> usize {
 /// shows that section's header, so the header alone names the earlier section (#3639).
 pub fn hf_section_of_focus(s: &mut Session) -> usize {
     let wordcraft_doc::StoryRef::Part(id) = s.sel.focus.story else { return section_index_of_focus(s) };
+    // The section of the page whose header or footer was opened, kept while a taller footer
+    // repaginates the pages under it (#5855).
+    if let Some(sec) = open_hf_section(s, id) {
+        return sec;
+    }
     let layout = s.layout();
     match layout.pages.get(s.page_hint) {
         Some(pg) if pg.header_story == Some(id) || pg.footer_story == Some(id) => pg.section,
@@ -623,6 +681,9 @@ fn section_start(v: &str) -> Result<SectionStart, CmdError> {
 
 fn margins(s: &mut Session, v: &Value) -> CmdResult {
     let preset = p::str(v, "preset");
+    if s.sel.focus.story != wordcraft_doc::StoryRef::Body {
+        let _ = s.layout();
+    }
     let (t, b, l, r) = match preset {
         Some(x) => match MARGIN_PRESETS.iter().find(|(id, _)| *id == x) {
             Some((_, [t, b, l, r])) => (*t, *b, *l, *r),
@@ -826,6 +887,9 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
     // Each section keeps its orientation: the long side across in landscape, down in portrait.
     let oriented = |x: &SectionProps| if x.landscape { (w.max(h), w.min(h)) } else { (w.min(h), w.max(h)) };
     let mode = s.doc.settings.multiple_pages();
+    if s.sel.focus.story != wordcraft_doc::StoryRef::Body {
+        let _ = s.layout();
+    }
     let sections = s.doc.sections();
     let fits = |block: usize| {
         sections.iter().find(|(e, _)| *e == block).is_none_or(|(_, x)| {

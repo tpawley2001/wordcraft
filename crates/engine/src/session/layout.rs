@@ -18,6 +18,11 @@ impl Session {
         self.layout[0].as_ref().filter(|e| e.0.0 == self.rev).map(|e| e.5.clone())
     }
 
+    /// Most recently computed layout for the current document revision, if any.
+    pub(crate) fn cached_layout(&self) -> Option<&DocLayout> {
+        self.layout.iter().flatten().find(|e| e.0.0 == self.rev).map(|e| &*e.5)
+    }
+
     /// The section (an index into [`Document::sections`]) of the page the caret was last on
     /// ([`Session::page_hint`]) when that page shows header or footer `part`, from a layout already
     /// made. A header or footer repeats on many pages and may be stored on an earlier section
@@ -188,6 +193,8 @@ impl Session {
         copy.column = self.column.clone();
         copy.widened = self.widened.clone();
         copy.view = self.view.clone();
+        copy.page_hint = self.page_hint;
+        copy.hf_section = self.hf_section;
         copy.prefs = self.prefs.clone();
         copy.path = self.path.clone();
         copy.file_name = self.file_name.clone();
