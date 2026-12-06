@@ -1141,6 +1141,100 @@ fn font_dialog_ok_keeps_what_the_user_left_alone() {
     assert_eq!((c.small_caps, c.caps, c.size), (Some(false), Some(true), Some(14.0)));
 }
 
+/// The Font dialog's missing-font notes follow the font in either box: a missing font chosen while the dialog is
+/// open gets its note, and an installed font chosen back clears it (upstream #7943).
+#[test]
+fn font_dialog_missing_font_note_updates_when_font_changes() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut app = app_with("Hello 你好");
+    let _ = app.run("select.all", json!({}));
+    let _ = app.run("format.set", json!({"props": {"font": "JetBrains Mono", "fontEa": "JetBrains Mono"}}));
+    let mut h = app_harness(app);
+    h.run_steps(2);
+    let opened = Dialog::open("font", h.state_mut());
+    h.state_mut().dialog = opened;
+    h.run_steps(2);
+    let notes = |h: &egui_kittest::Harness<'_, WordApp>| -> Vec<String> {
+        h.query_all_by_role(Role::TextInput).filter_map(|n| n.accesskit_node().description()).collect()
+    };
+    let set = |h: &mut egui_kittest::Harness<'_, WordApp>, latin: Option<&str>, ea: Option<&str>| {
+        let Some(Dialog::Font { font, font_ea, asian, .. }) = &mut h.state_mut().dialog else { panic!("no font dialog") };
+        assert!(*asian, "Chinese text shows the Asian text font box");
+        if let Some(f) = latin {
+            *font = f.into();
+        }
+        if let Some(f) = ea {
+            *font_ea = f.into();
+        }
+        h.run_steps(2);
+    };
+    assert!(notes(&h).is_empty(), "installed fonts start with no note: {:?}", notes(&h));
+
+    set(&mut h, Some("Wordcraft Dialog Gone"), None);
+    let want_latin = h.state_mut().font_dialog_warning("Wordcraft Dialog Gone");
+    let Some(want_latin) = want_latin else { panic!("missing Latin font has a substitute") };
+    let got = notes(&h);
+    assert!(got.iter().any(|n| n.contains("Wordcraft Dialog Gone") && n.contains(&want_latin)), "Latin note updates: {got:?}");
+
+    set(&mut h, None, Some("Wordcraft Mincho Gone"));
+    let want_ea = h.state_mut().east_asian_font_box_warning("Wordcraft Mincho Gone", "Wordcraft Dialog Gone");
+    let Some(want_ea) = want_ea else { panic!("missing Asian font has a substitute") };
+    let got = notes(&h);
+    assert!(got.iter().any(|n| n.contains("Wordcraft Mincho Gone") && n.contains(&want_ea)), "Asian note updates: {got:?}");
+
+    set(&mut h, Some("JetBrains Mono"), None);
+    let got = notes(&h);
+    assert!(!got.iter().any(|n| n.contains("Wordcraft Dialog Gone")), "an installed Latin font clears its note: {got:?}");
+}
+
+/// A font added or removed while the Font dialog is open (Add Font…, the control channel, another window) leaves
+/// the font the user left alone: OK sends no font when the box still shows what it opened with (upstream #7943).
+#[test]
+fn font_dialog_ok_keeps_the_font_when_fonts_change_while_it_is_open() {
+    // A font named as the box shows the selection's font, so the box's name now goes to a font of its own.
+    const SHOWN: &str = "Wcsong Shown 4";
+    let Ok(mut font) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/JetBrainsMono-Regular.ttf")) else {
+        panic!("test font")
+    };
+    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
+    for (from, to) in [(utf16("JetBrains Mono"), utf16(SHOWN)), (b"JetBrains Mono".to_vec(), SHOWN.as_bytes().to_vec())] {
+        let mut i = 0;
+        while let Some(at) = font[i..].windows(from.len()).position(|w| w == from) {
+            font[i + at..i + at + to.len()].copy_from_slice(&to);
+            i += at + to.len();
+        }
+    }
+    let data = wordcraft_engine::cmd::insert::base64_encode(&font);
+    let mut app = app_with("Hello");
+    let _ = app.run("select.all", json!({}));
+    let _ = app.run("format.set", json!({"props": {"font": "SimSun", "fontCs": "SimSun"}}));
+    let fonts = |app: &WordApp| {
+        let c = app.session.doc.para_at(&Pos::body(0, 0)).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
+        (c.font, c.font_cs)
+    };
+    let before = fonts(&app);
+    let listed = |app: &mut WordApp| app.previews.families().iter().any(|f| f == SHOWN);
+    assert!(!listed(&mut app), "{SHOWN} is not installed yet");
+    // Added while the dialog is open, then removed while it is open again: OK sends no font either time.
+    for (change, params) in [("font.add", json!({"data": data, "name": "WcsongShown4-Regular.ttf"})), ("font.remove", json!({"family": SHOWN}))] {
+        let Some(mut d) = Dialog::open("font", &mut app) else { panic!("no font dialog") };
+        // The box shows the selection's font by another name, as 宋体 stands for SimSun.
+        if let Dialog::Font { font, font_was, .. } = &mut d {
+            *font = SHOWN.into();
+            *font_was = SHOWN.into();
+        }
+        let props = font_props(&d);
+        if let Dialog::Font { start, .. } = &mut d {
+            *start = props;
+        }
+        app.run(change, params).unwrap_or_else(|e| panic!("{change}: {e}"));
+        assert_eq!(listed(&mut app), change == "font.add", "{change} changed the font list while the dialog is open");
+        apply_font(&mut app, &d);
+        assert_eq!(fonts(&app), before, "OK after {change} keeps the font the user left alone");
+    }
+}
+
 /// Kerning for fonts and its Points and above size set `w:kern` on the selection in one undo
 /// step; off is 0. Text that differs shows the box neither on nor off, and OK leaves each
 /// run's own kerning.
