@@ -2660,8 +2660,14 @@ fn next_first_line(
                     return (room + before + top + h, 0.0);
                 }
                 // The paragraph closing the section, when the next section starts a new page, keeps
-                // with nothing on this page (Word ignores its Keep with next).
-                if pl.rp.keep_next && links + 1 < MAX_CHAIN_AHEAD && !(new_page && p.section.is_some()) {
+                // with nothing on this page (Word ignores its Keep with next), nor does the
+                // document's last paragraph: it needs the room of any other, its last line's
+                // leading hanging as it may.
+                if pl.rp.keep_next
+                    && links + 1 < MAX_CHAIN_AHEAD
+                    && !(new_page && p.section.is_some())
+                    && ctx.next_shown(next).is_some_and(|b| ctx.doc.body.get(b).is_some())
+                {
                     room += before + top + pl.height + own.bottom;
                     // A footnote in a kept link puts the note area under the lines after it.
                     noted |= !web && has_lookahead_footnote(ctx.doc, p, &pl, pl.lines.len().saturating_sub(1));
