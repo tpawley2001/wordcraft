@@ -2062,3 +2062,134 @@ fn the_width_box_for_a_merged_cell_commits_its_starting_column() {
     h.state_mut().run("edit.undo", json!({})).unwrap();
     assert_eq!(grid(h.state()), before, "undo restores the width");
 }
+
+/// The whole app over a short selected document, for the Font and Font Size box step tests.
+fn step_harness() -> egui_kittest::Harness<'static, WordApp> {
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample\n\nafter")), crate::Services::default());
+    app.run("view.commentsPane", json!({"value": false})).unwrap();
+    app.run("select.all", json!({})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1600.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    h
+}
+
+/// The ribbon's box labelled `label` (the topmost: the mini toolbar can show its own) gets the keyboard; returns
+/// its centre.
+fn focus_ribbon_box(h: &mut egui_kittest::Harness<'_, WordApp>, label: &str) -> egui::Pos2 {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    let node =
+        h.query_all_by_role_and_label(Role::TextInput, label).min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).expect("the ribbon's box");
+    let at = node.rect().center();
+    node.focus();
+    h.run_steps(2);
+    at
+}
+
+/// Whether the page has the keyboard.
+fn page_has_keyboard(h: &egui_kittest::Harness<'_, WordApp>) -> bool {
+    let page = h.state().canvas.widget_id.map(|(id, _)| id);
+    h.state().canvas.focused && page.is_some() && h.ctx.memory(|m| m.focused()) == page
+}
+
+fn selection_font(h: &egui_kittest::Harness<'_, WordApp>) -> Option<String> {
+    wordcraft_engine::cmd::format::state(&h.state().session).get("font").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// #9233: Up and Down in the focused Font Size box step the size and leave the box focused, so a second press steps
+/// again (from storytold/wordcraft 6cc86be260).
+#[test]
+fn down_in_the_font_size_box_steps_the_size_again_and_keeps_focus() {
+    let mut h = step_harness();
+    h.state_mut().run("format.size", json!({"size": 12.0})).unwrap();
+    h.run_steps(2);
+    let size = |h: &egui_kittest::Harness<'_, WordApp>| wordcraft_engine::cmd::format::state(&h.state().session).get("size").and_then(Value::as_f64);
+    focus_ribbon_box(&mut h, "Font Size");
+    assert_eq!(size(&h), Some(12.0));
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    let first = size(&h).expect("a size");
+    assert_ne!(first, 12.0, "one Down steps the size");
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    let second = size(&h).expect("a size");
+    assert_ne!(second, first, "a second Down steps again");
+    assert!(!page_has_keyboard(&h), "the box keeps the keyboard while stepping");
+}
+
+/// #9248: a stray wheel event in the same frame as Enter must not keep focus in the Font Size box (from
+/// storytold/wordcraft eaec70d125).
+#[test]
+fn enter_in_the_font_size_box_returns_focus_even_with_a_stray_wheel_event() {
+    let mut h = step_harness();
+    focus_ribbon_box(&mut h, "Font Size");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(2);
+    h.event(egui::Event::Text("15".into()));
+    h.run_steps(2);
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 1.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Trackpad,
+    });
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let st = wordcraft_engine::cmd::format::state(&h.state().session);
+    assert_eq!(st.get("size").and_then(Value::as_f64), Some(15.0));
+    assert!(page_has_keyboard(&h), "the page has the keyboard after Enter even with a stray wheel event");
+}
+
+/// #9247: Up and Down in the focused Font box step the font and leave the box focused, so a second press steps
+/// again (from storytold/wordcraft 3c1ea66dd9).
+#[test]
+fn down_in_the_font_box_steps_the_font_again_and_keeps_focus() {
+    let mut h = step_harness();
+    focus_ribbon_box(&mut h, "Font");
+    let initial = selection_font(&h);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    let first = selection_font(&h);
+    assert_ne!(first, initial, "one Down steps the font");
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    let second = selection_font(&h);
+    assert_ne!(second, first, "a second Down steps again");
+    assert!(!page_has_keyboard(&h), "the box keeps the keyboard while stepping");
+}
+
+/// #9247: the wheel over the focused Font box steps the font and leaves the box focused (from storytold/wordcraft
+/// 11f830907d).
+#[test]
+fn the_wheel_in_the_font_box_steps_the_font_and_keeps_focus() {
+    let mut h = step_harness();
+    let at = focus_ribbon_box(&mut h, "Font");
+    let notch = |h: &mut egui_kittest::Harness<'_, WordApp>| {
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -1.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run_steps(8);
+    };
+    let initial = selection_font(&h);
+    notch(&mut h);
+    let first = selection_font(&h);
+    assert_ne!(first, initial, "one notch steps the font");
+    assert!(!page_has_keyboard(&h), "the box keeps the keyboard while stepping");
+    notch(&mut h);
+    assert_ne!(selection_font(&h), first, "a second notch steps again");
+    assert!(!page_has_keyboard(&h), "the box keeps the keyboard after the second notch");
+}

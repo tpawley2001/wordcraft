@@ -26,6 +26,65 @@ pub(super) fn painter_double_click(app: &mut WordApp) {
     let _ = app.run("edit.formatPainter", json!({"sticky": true}));
 }
 
+/// A step in the ribbon box `id` (the field [`crate::widgets::combo`] draws for that id in `ui`): `1` for Down
+/// or a wheel notch down over the box, `-1` for Up or a notch up, `0` for none. Only while the box has the
+/// keyboard and no list is open (an open list's Up and Down move its highlight), and not in a pass with
+/// Enter or Escape, which commit or cancel instead. The step's keys and wheel are taken, and the box's typed
+/// draft dropped so it shows the stepped value.
+fn box_step(ui: &mut Ui, id: &str) -> i32 {
+    let field = ui.scope_id().with(("combo_edit", id));
+    if !ui.memory(|m| m.has_focus(field)) || egui::Popup::is_any_open(ui.ctx()) {
+        return 0;
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)) {
+        return 0;
+    }
+    let over = ui.ctx().read_response(field).is_some_and(|r| ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| r.rect.contains(p)));
+    let step = ui.input_mut(|i| {
+        let mut step = 0i32;
+        if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+            step = step.saturating_add(1);
+        }
+        if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+            step = step.saturating_sub(1);
+        }
+        if over {
+            let mut wheel = 0i32;
+            for e in &i.events {
+                if let egui::Event::MouseWheel { delta, .. } = e {
+                    if delta.y < 0.0 {
+                        wheel = wheel.saturating_add(1);
+                    } else if delta.y > 0.0 {
+                        wheel = wheel.saturating_sub(1);
+                    }
+                }
+            }
+            if wheel != 0 {
+                // The wheel steps the box; it does not scroll the ribbon too.
+                i.smooth_scroll_delta = egui::Vec2::ZERO;
+                step = step.saturating_add(wheel);
+            }
+        }
+        step.signum()
+    });
+    if step != 0 {
+        ui.data_mut(|d| d.remove::<String>(ui.scope_id().with(("combo_text", id))));
+    }
+    step
+}
+
+/// The entry of the sorted `items` one `step` on from the current value, which `cmp` compares each entry with:
+/// the first entry after it for a positive step, the last one before it for a negative step. `None` at the end
+/// of the list or without a step.
+fn stepped<T>(items: &[T], step: i32, cmp: impl Fn(&T) -> std::cmp::Ordering) -> Option<&T> {
+    use std::cmp::Ordering;
+    match step {
+        1.. => items.iter().find(|v| cmp(v) == Ordering::Greater),
+        ..=-1 => items.iter().rev().find(|v| cmp(v) == Ordering::Less),
+        0 => None,
+    }
+}
+
 /// Home › Borders: the paragraph border kinds of its menu (`para.borders` kind), with their labels.
 const BORDER_KINDS: [(&str, &str); 8] = [
     ("Bottom Border", "bottom"),
@@ -95,8 +154,16 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
             crate::widgets::row(ui, |ui| {
                 let font = st.get("fontShown").and_then(Value::as_str).unwrap_or("").to_string();
                 let warning = app.font_box_warning(&font);
-                let font = app.previews.font_shown(&font);
+                let mut font = app.previews.font_shown(&font);
                 let fams = app.previews.families();
+                // Up, Down or the wheel in the focused box applies the next or previous family at once and
+                // leaves the keyboard in the box, so the next step goes on from there, as in Word (#9247).
+                let step = box_step(ui, "font");
+                if let Some(next) = stepped(&fams, step, |f| f.to_lowercase().cmp(&font.to_lowercase())).cloned() {
+                    let stored = app.previews.font_stored(&next);
+                    let _ = app.run("format.font", json!({"name": stored}));
+                    font = next;
+                }
                 let recent: Vec<String> = app.ui.recent_fonts.iter().map(|f| app.previews.font_shown(f)).collect();
                 let prev = app.previews.font_preview_fn();
                 if let Some(f) = crate::widgets::font_combo_with_recent_hint(
@@ -124,8 +191,18 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                     };
                 }
                 let lang = crate::i18n::current();
-                let size = st.get("size").and_then(Value::as_f64).map(|s| crate::font_sizes::label(s, lang)).unwrap_or_default();
+                let shown = st.get("size").and_then(Value::as_f64);
+                let mut size = shown.map(|s| crate::font_sizes::label(s, lang)).unwrap_or_default();
                 let sizes = crate::font_sizes::items(lang);
+                // A step applies the next or previous size and keeps the keyboard in the box (#9247, #9248);
+                // only Enter, Escape or a pick from the list hands it back to the page.
+                let step = box_step(ui, "size");
+                let mut values: Vec<f64> = sizes.iter().filter_map(|v| crate::font_sizes::parse(v, lang)).collect();
+                values.sort_by(f64::total_cmp);
+                if let Some(&x) = stepped(&values, step, |v| shown.map_or(std::cmp::Ordering::Greater, |s| v.total_cmp(&s))) {
+                    let _ = app.run("format.size", json!({"size": x}));
+                    size = crate::font_sizes::label(x, lang);
+                }
                 if let Some(v) = crate::widgets::combo_hint(ui, "size", 52.0, &size, &sizes, None, tl!("Font Size"))
                     && let Some(x) = crate::font_sizes::parse(&v, lang)
                 {
