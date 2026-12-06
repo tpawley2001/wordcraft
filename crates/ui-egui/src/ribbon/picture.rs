@@ -3,6 +3,12 @@ use super::common::{mi, size_field, stack};
 use super::shape::alt_text_group;
 use super::{Target, Ui, WordApp, group, json, menu_button, small};
 
+/// Icons for Picture Format's Adjust and Picture Styles buttons, each distinct so they can be
+/// told apart at a glance (#9232).
+const ADJUST_AND_STYLE_ICONS: [&str; 5] = ["darkMode", "colors", "pageColor", "styles", "borders"];
+/// Reset Picture's icon, apart from Change Picture's.
+const RESET_ICON: &str = "resetGraphic";
+
 /// Draws the Picture Format tab's Adjust, Picture Styles, Accessibility (Alt Text), Arrange and
 /// Size groups.
 pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
@@ -11,7 +17,13 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
         menu_button(
             ui,
             app,
-            crate::widgets::MenuButtonOptions::new("picture", Some("Corrections"), "Brightness, contrast and sharpness", true, "picture.corrections"),
+            crate::widgets::MenuButtonOptions::new(
+                ADJUST_AND_STYLE_ICONS[0],
+                Some("Corrections"),
+                "Brightness, contrast and sharpness",
+                true,
+                "picture.corrections",
+            ),
             |ui, app| {
                 for (l, b, c) in
                     [("Brighter +20%", 20.0, 0.0), ("Darker −20%", -20.0, 0.0), ("More Contrast +20%", 0.0, 20.0), ("Less Contrast −20%", 0.0, -20.0)]
@@ -26,7 +38,7 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
         menu_button(
             ui,
             app,
-            crate::widgets::MenuButtonOptions::new("picture", Some("Color"), "Saturation and recolor", true, "picture.color"),
+            crate::widgets::MenuButtonOptions::new(ADJUST_AND_STYLE_ICONS[1], Some("Color"), "Saturation and recolor", true, "picture.color"),
             |ui, app| {
                 for (l, v) in [("Full Saturation 100%", 100.0), ("Muted 50%", 50.0), ("Gray 0%", 0.0), ("Vivid 200%", 200.0)] {
                     mi(ui, app, l, "picture.color", json!({"mode": "saturation", "saturation": v}));
@@ -55,7 +67,13 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
         menu_button(
             ui,
             app,
-            crate::widgets::MenuButtonOptions::new("picture", Some("Transparency"), "Picture transparency", true, "picture.transparency"),
+            crate::widgets::MenuButtonOptions::new(
+                ADJUST_AND_STYLE_ICONS[2],
+                Some("Transparency"),
+                "Picture transparency",
+                true,
+                "picture.transparency",
+            ),
             |ui, app| {
                 for v in [0.0, 15.0, 30.0, 50.0, 65.0, 80.0, 95.0] {
                     mi(ui, app, &format!("{v:.0}%"), "picture.transparency", json!({"percent": v}));
@@ -85,14 +103,14 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             if primary_picture {
                 small(ui, app, "picture", Some("Change"), "Change Picture", crate::widgets::ButtonAction::new("ui.changePicture", json!({}), false));
             }
-            small(ui, app, "picture", Some("Reset"), "Reset Picture", crate::widgets::ButtonAction::new("picture.reset", json!({}), false));
+            small(ui, app, RESET_ICON, Some("Reset"), "Reset Picture", crate::widgets::ButtonAction::new("picture.reset", json!({}), false));
         });
     });
     group(ui, "Picture Styles", None, app, |ui, app| {
         menu_button(
             ui,
             app,
-            crate::widgets::MenuButtonOptions::new("picture", Some("Styles"), "Frames and effects", true, "picture.style"),
+            crate::widgets::MenuButtonOptions::new(ADJUST_AND_STYLE_ICONS[3], Some("Styles"), "Frames and effects", true, "picture.style"),
             |ui, app| {
                 for (l, s) in [
                     ("Simple Frame", "simpleFrame"),
@@ -108,7 +126,7 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
         menu_button(
             ui,
             app,
-            crate::widgets::MenuButtonOptions::new("picture", Some("Border"), "Picture border", true, "picture.border"),
+            crate::widgets::MenuButtonOptions::new(ADJUST_AND_STYLE_ICONS[4], Some("Border"), "Picture border", true, "picture.border"),
             |ui, app| {
                 // As Word's Picture Border: No Outline, the colours, then the weights, which keep
                 // the colour (#9231).
@@ -200,4 +218,40 @@ pub(super) fn picture_format(app: &mut WordApp, ui: &mut Ui) {
             });
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    /// The shapes icon `name` paints.
+    fn painted(name: &str) -> Vec<egui::epaint::ClippedShape> {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            crate::icons::paint(
+                &painter,
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 20.0)),
+                name,
+                egui::Color32::BLACK,
+                egui::Color32::BLUE,
+            );
+        });
+        output.textures_delta.clear();
+        output.shapes
+    }
+
+    /// #9232 (from storytold/wordcraft 6a8650e66d, #9336): Picture Format's buttons don't share icons, and each is a
+    /// drawn icon, not the lettered fallback tile an unknown name gets.
+    #[test]
+    fn picture_format_buttons_have_distinct_registered_icons() {
+        let unique: HashSet<&str> = super::ADJUST_AND_STYLE_ICONS.into_iter().collect();
+        assert_eq!(unique.len(), super::ADJUST_AND_STYLE_ICONS.len(), "buttons must not share icons");
+
+        for name in super::ADJUST_AND_STYLE_ICONS.into_iter().chain([super::RESET_ICON]) {
+            assert_ne!(name, "picture", "`{name}` is apart from Change Picture's icon");
+            let fallback = format!("{name}-not-an-icon");
+            assert_ne!(painted(name), painted(&fallback), "missing icon `{name}`");
+        }
+    }
 }
