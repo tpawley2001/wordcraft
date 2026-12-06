@@ -730,6 +730,28 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_listed_font_is_calibri_whatever_its_name() {
+        // Measured in Microsoft 365 Word for Windows (2026-12): a missing run font the font table
+        // lists without the roman class and with no alternate is drawn in Calibri even when its
+        // name says Serif, Mono or Code (w:family auto or swiss, w:pitch variable or fixed). Word
+        // doesn't guess a serif or monospace substitute from the name.
+        crate::test_fonts();
+        let subs = crate::FontSubstitutes::default();
+        let mut d = Document::new();
+        d.settings.listed_fonts = Some(["Zqxw Serif", "Zqxw Mono", "Zqxw Code", "Zqxw Plain"].map(String::from).to_vec());
+        for font in ["Zqxw Serif", "Zqxw Mono", "Zqxw Code", "Zqxw Plain"] {
+            assert_eq!(lookup_family(&d, &subs, font), MISSING_SANS_FONT, "{font}");
+        }
+        // The roman class still makes it Cambria, whatever the name.
+        d.settings.roman_fonts = vec!["Zqxw Mono".into()];
+        assert_eq!(lookup_family(&d, &subs, "Zqxw Mono"), MISSING_ROMAN_FONT);
+        // Without a Word font table the name still picks the substitute (rule 6).
+        let mut plain = Document::new();
+        plain.settings.listed_fonts = None;
+        assert_eq!(lookup_family(&plain, &subs, "Zqxw Serif"), "Zqxw Serif");
+    }
+
+    #[test]
     fn a_missing_font_the_font_table_does_not_list_is_looked_up_as_cambria() {
         // Measured in Word for Windows 16.0 (#7064 row F): a missing run font the font table
         // doesn't list is drawn in Cambria; one it lists without the roman class in Calibri.
