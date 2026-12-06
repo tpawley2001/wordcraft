@@ -1867,6 +1867,88 @@ fn page_setup_refuses_margins_that_dont_fit_and_applies_smaller_ones_first() {
     assert_eq!((s.page_w.round(), s.page_h.round(), s.margin_left.round(), s.margin_top.round()), (100.0, 500.0, 18.0, 18.0));
 }
 
+/// Opens Page Setup in `h` (units: points), lets `edit` change its paper, margins and gutter,
+/// and presses OK.
+fn page_setup_with(h: &mut egui_kittest::Harness<'_, WordApp>, edit: impl FnOnce(&mut (f32, f32), &mut [f32; 4], &mut f32)) {
+    use egui_kittest::kittest::Queryable;
+    h.state_mut().run("ui.dialog", json!({"name": "pageSetup"})).unwrap();
+    h.run_steps(2);
+    if let Some(Dialog::PageSetup { paper, top, bottom, left, right, gutter, .. }) = h.state_mut().dialog.as_mut() {
+        let mut m = [*top, *bottom, *left, *right];
+        edit(paper, &mut m, gutter);
+        [*top, *bottom, *left, *right] = m;
+    }
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+}
+
+/// An app whose only section has the given page and margins, measuring in points.
+fn app_with_section(page: (f32, f32), landscape: bool, (top, bottom, left, right): (f32, f32, f32, f32), gutter: f32) -> WordApp {
+    let mut app = app_with("Page");
+    app.session.prefs.units = Some(wordcraft_geom::Unit::Points);
+    crate::options::sync(&app);
+    let s = &mut app.session.doc.last_section;
+    (s.page_w, s.page_h, s.landscape) = (page.0, page.1, landscape);
+    (s.margin_top, s.margin_bottom, s.margin_left, s.margin_right, s.gutter) = (top, bottom, left, right, gutter);
+    app
+}
+
+/// #9412: the final fit uses the submitted gutter. When the paper also shrinks,
+/// the size-first check still uses the gutter already in the document.
+#[test]
+fn page_setup_accepts_a_reduced_gutter_and_refuses_an_invalid_increase() {
+    let section = |h: &egui_kittest::Harness<'_, WordApp>| wordcraft_engine::cmd::page::sect(&h.state().session);
+    for width in [595.0, 700.0] {
+        let mut h = app_harness(app_with_section((width, 420.0), true, (50.0, 50.0, 230.0, 230.0), 120.0));
+        let before = section(&h);
+        let undo = h.state().session.undo_depth();
+
+        page_setup_with(&mut h, |paper, _, gutter| {
+            *paper = (595.0, 420.0);
+            *gutter = 20.0;
+        });
+        assert!(h.state().dialog.is_none(), "width {width}: the submitted margins fit");
+        let after = section(&h);
+        assert_eq!((after.page_w, after.page_h, after.landscape), (595.0, 420.0, true));
+        assert_eq!((after.margin_left, after.margin_right, after.gutter), (230.0, 230.0, 20.0));
+        assert_eq!(h.state().session.undo_depth(), undo + 1, "the accepted change is one step");
+
+        page_setup_with(&mut h, |_, _, gutter| *gutter = 120.0);
+        assert!(
+            matches!(&h.state().dialog, Some(Dialog::PageSetup { message, .. }) if message.contains("margins don't fit")),
+            "stays open with a message"
+        );
+        assert_eq!((section(&h), h.state().session.undo_depth()), (after, undo + 1), "the refused change leaves no step");
+
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+        h.state_mut().run("edit.undo", json!({})).unwrap();
+        assert_eq!(section(&h), before, "one undo restores the whole section");
+    }
+}
+
+#[test]
+fn page_setup_leaves_the_gutter_unchanged_until_the_final_margins() {
+    let mut h = app_harness(app_with_section((500.0, 900.0), false, (400.0, 400.0, 50.0, 50.0), 20.0));
+    let before = wordcraft_engine::cmd::page::sect(&h.state().session);
+    let undo = h.state().session.undo_depth();
+    page_setup_with(&mut h, |paper, margins, gutter| {
+        *paper = (700.0, 800.0);
+        *margins = [200.0, 200.0, 220.0, 220.0];
+        *gutter = 100.0;
+    });
+    // Old margins do not fit the new height, and the new margins plus gutter
+    // do not fit the old width. Only the intermediate zero margins fit both.
+    assert!(h.state().dialog.is_none());
+    let after = wordcraft_engine::cmd::page::sect(&h.state().session);
+    assert_eq!((after.page_w, after.page_h, after.gutter), (700.0, 800.0, 100.0));
+    assert_eq!((after.margin_top, after.margin_bottom, after.margin_left, after.margin_right), (200.0, 200.0, 220.0, 220.0));
+    assert_eq!(h.state().session.undo_depth(), undo + 1);
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(wordcraft_engine::cmd::page::sect(&h.state().session), before);
+}
+
 /// Open Page Setup in `h`, set its paper and margins (points) and press OK.
 fn page_setup_ok(h: &mut egui_kittest::Harness<'_, WordApp>, (w, ht): (f32, f32), (t, b, l, r): (f32, f32, f32, f32)) {
     use egui_kittest::kittest::Queryable;
