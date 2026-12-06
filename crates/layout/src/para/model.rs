@@ -383,6 +383,10 @@ pub struct Line {
     /// the whole line: the line's single-spacing height under multiple line spacing above single,
     /// whose extra space Word leaves unfilled. `None`: the whole line.
     pub band: Option<f32>,
+    /// The room below the text's descent (below a picture-only last line's pictures): multiple
+    /// spacing's extra leading (none on a document grid). The last line on a page may hang it
+    /// into the bottom margin.
+    pub hang: f32,
     /// Cluster index range.
     pub c0: usize,
     pub c1: usize,

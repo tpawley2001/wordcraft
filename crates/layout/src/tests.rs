@@ -187,6 +187,7 @@ mod kept_table_header;
 mod kinsoku_sets;
 mod label_column_break;
 mod language;
+mod leading_hang_border_groups;
 mod left_tab_past_indent;
 mod legacy_font_effects;
 mod legacy_pct_aligned;

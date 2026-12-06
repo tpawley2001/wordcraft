@@ -323,6 +323,7 @@ fn new_page_builder<'p>(
         legacy_notes: false,
         col_notes_top: f32::MAX,
         para_end: None,
+        group_close: Vec::new(),
         behind: Vec::new(),
         front: Vec::new(),
         max_y: 0.0,
@@ -1170,6 +1171,7 @@ pub(crate) fn layout_pass(
     // The rest of the endnotes after the last paragraph.
     let rest: Vec<u32> = endnotes.into_iter().map(|(id, _)| id).collect();
     place_endnotes(&mut ctx, &mut pb, rest, block);
+    pb.close_group();
     let mut pages = finish_pages(pb, doc, sections, mode.web);
     if !mode.web && !mode.reflow {
         super::floats::place_cell_floats_on_pages(&ctx, &mut pages, sections);

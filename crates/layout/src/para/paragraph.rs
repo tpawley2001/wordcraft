@@ -187,9 +187,37 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve
     if rp.space_lines.iter().any(|l| *l != 0.0) {
         rp.set_line_unit(env.grid.line.unwrap_or(wordcraft_doc::resolve::LINE_UNIT));
     }
-    list_indents(&mut rp, p, env, styles);
+    list_indents(&mut rp, p, (doc, env.label.as_ref().map(|(_, l)| l)), styles);
     div_indents(&mut rp, doc);
     // ODF (XSL's box model): padding takes room whether or not a side has a border.
+    if doc.settings.odf.is_some() {
+        odf_padding(&mut rp);
+    }
+    rp
+}
+
+/// A paragraph's indents as [`layout_para`] resolves them (list level, character-unit, div and
+/// ODF padding indents; `table`: the cell's text properties), without laying it out or counting
+/// its list label: for comparing neighbouring paragraphs (border groups). Character units take
+/// the sizes off a document grid.
+pub(crate) fn effective_para(
+    doc: &wordcraft_doc::Document,
+    styles: &wordcraft_doc::resolve::StyleResolver<'_>,
+    p: &Paragraph,
+    table: Option<&super::CellText>,
+) -> ResolvedPara {
+    let mut rp = styles.resolve_para_in(&p.props, table.map(|t| &t.para));
+    if rp.indent_chars.iter().any(|c| *c != 0.0) {
+        let style = p.props.style.as_deref();
+        let first_run = p.runs.iter().find(|r| r.len > 0).map_or(&p.mark, |r| &r.props);
+        let text = styles.resolve_char_in(style, table.map(|t| &t.chr), first_run).size;
+        let sides = styles.resolve_char(style, &CharProps::default()).size;
+        rp.set_char_units(text, sides);
+    }
+    // The level whose label the paragraph would get (as `Counters::next_label` finds it).
+    let level = p.props.numbering.filter(|n| n.num != 0).and_then(|n| doc.numbering.level(n.num, n.level.min(8)));
+    list_indents(&mut rp, p, (doc, level), styles);
+    div_indents(&mut rp, doc);
     if doc.settings.odf.is_some() {
         odf_padding(&mut rp);
     }
@@ -228,12 +256,18 @@ fn odf_padding(rp: &mut ResolvedPara) {
 /// that switches its style's list off (`num: 0`) drops the styles' indents, as Word does. A
 /// paragraph whose style carries a list level another style owns shows no label but still takes
 /// the level's indents (`ListOwners`), as in Word.
-fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) {
+/// (`label`: the list level of the paragraph's label, if it gets one.)
+fn list_indents(
+    rp: &mut ResolvedPara,
+    p: &Paragraph,
+    (doc, label): (&wordcraft_doc::Document, Option<&wordcraft_doc::numbering::Level>),
+    styles: &wordcraft_doc::resolve::StyleResolver<'_>,
+) {
     let own_left = p.props.indent_left.is_some() || p.props.indent_left_chars.is_some_and(|c| c != 0.0);
     let own_first = p.props.indent_first.is_some() || p.props.indent_first_chars.is_some_and(|c| c != 0.0);
     let unlabelled =
-        || p.props.numbering.is_none().then_some(rp.numbering).flatten().filter(|n| n.num != 0).and_then(|n| env.doc.numbering.level(n.num, n.level));
-    if let Some(lvl) = env.label.as_ref().map(|(_, l)| l).or_else(unlabelled) {
+        || p.props.numbering.is_none().then_some(rp.numbering).flatten().filter(|n| n.num != 0).and_then(|n| doc.numbering.level(n.num, n.level));
+    if let Some(lvl) = label.or_else(unlabelled) {
         let (style_left, style_first) =
             if p.props.numbering.is_some() { (false, false) } else { styles.indents_over_list(p.props.style.as_deref().unwrap_or("Normal")) };
         if !own_left && !style_left {

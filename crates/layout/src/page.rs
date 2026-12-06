@@ -94,6 +94,10 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) col_notes_top: f32,
     /// Where the last paragraph's lines ended: page count, column and y.
     pub(crate) para_end: Option<(usize, usize, f32)>,
+    /// The end of a border group whose member placed last ends this page or column so far
+    /// ([`crate::boxes::group_end`]): put on the page as it is left, the next member then starting the next
+    /// page or column with a top border of its own (Word ends a group there).
+    pub(crate) group_close: Vec<Placed>,
     /// Per page: how many items were inserted at the front of its list (behind the text), so a
     /// [`Snap`] can take them out again.
     pub(crate) behind: Vec<usize>,
@@ -629,6 +633,7 @@ impl PageBuilder<'_> {
     /// footnotes, placed with the section state in effect (margins, gutter, separators).
     /// `new_page` starts with this; after it has run, `new_page` finds nothing left to finish.
     pub(crate) fn finish_page(&mut self) {
+        self.close_group();
         self.close_column_lines();
         self.apply_valign();
         // The page is aligned once: finishing it again before it is left moves nothing twice.
@@ -879,6 +884,7 @@ impl PageBuilder<'_> {
     /// Move to the next column or page.
     pub(crate) fn advance(&mut self, block: usize, body_top: f32) {
         if self.col + 1 < self.cols.len() {
+            self.close_group();
             self.max_y = self.max_y.max(self.y);
             let in_col = self.col_notes();
             if in_col {
@@ -893,6 +899,17 @@ impl PageBuilder<'_> {
         } else {
             self.new_page(block, body_top);
         }
+    }
+    /// Ends a border group left open on the page or column being left (see `group_close`).
+    pub(crate) fn close_group(&mut self) {
+        let close = std::mem::take(&mut self.group_close);
+        let behind = self.behind.last().copied().unwrap_or(0);
+        let Some(pg) = self.pages.last_mut() else { return };
+        let (end, n) = (pg.items.len().saturating_sub(behind), close.len());
+        pg.items.extend(close);
+        // A block that moved on whole left its mark at the end: it stays there, not a gap for
+        // justified vertical alignment.
+        self.block_marks.iter_mut().filter(|m| **m == end).for_each(|m| *m = m.saturating_add(n));
     }
     pub(crate) fn page(&mut self) -> Option<&mut Page> {
         self.pages.last_mut()

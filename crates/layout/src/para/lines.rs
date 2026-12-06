@@ -843,6 +843,7 @@ impl<'e> Breaker<'e> {
             text_asc: v.text_asc,
             text_desc: v.text_desc,
             band: v.band,
+            hang: v.hang,
             c0: sc.c0,
             c1,
             xs: sc.xs,
@@ -1230,14 +1231,16 @@ impl<'e> Breaker<'e> {
             self.top + height - obj_desc
         } else if let Some(m) = spacing.filter(|_| pictures_alone) {
             self.top + (text_natural * m.min(1.0) - text_pictures).max(0.0) + obj_asc
-        } else if matches!(rp.line_spacing, LineSpacing::Exactly(_)) && (text || obj_asc + obj_desc <= 0.0) {
+        } else if matches!(rp.line_spacing, LineSpacing::Exactly(_)) && exact_as_text(text, (obj_asc, obj_desc), asc) {
             // An exact line with text, or an empty one (a paragraph mark alone), keeps its baseline
             // where text alone puts it; a taller picture beside the text is cut off at the line's
             // top (Word for Mac: a 50pt picture and text in a 30pt exact line, baseline 24pt down).
+            // So does a line of only pictures taller than the text (Word 365 probes on #1172: a
+            // 100pt picture alone 32pt above the bottom of an exactly 160pt line, 2.4pt at 12pt).
             self.top + baseline_offset(rp.line_spacing, asc, height, below)
         } else if matches!(rp.line_spacing, LineSpacing::Exactly(_)) {
-            // An exact line of only pictures keeps them standing on the font's descent above the
-            // line's bottom (not measured against Word).
+            // An exact line of only pictures no taller than the text keeps them standing on the
+            // font's descent above the line's bottom (not measured against Word).
             self.top + height - below
         } else {
             self.top + baseline_offset(rp.line_spacing, asc, height, below).max(obj_asc.min(height - below))
@@ -1250,7 +1253,11 @@ impl<'e> Breaker<'e> {
             (LineSpacing::Multiple(m), None) if m > 1.0 && !pictures_alone => Some((text_natural + label_extra).max(text_pictures)),
             _ => None,
         };
-        Measure { height, baseline, text_asc, text_desc, band }
+        // The room below the text the line's extra leading leaves (under a line of only pictures,
+        // below the pictures' own descent): multiple spacing only, and not on a document grid,
+        // where the text is centred in its pitches (no evidence that the slack may hang).
+        let hang = leading_room(self.top + height - baseline, if pictures_alone { obj_desc } else { desc }, centred.is_none() && spacing.is_some());
+        Measure { height, baseline, text_asc, text_desc, band, hang }
     }
 
     /// Each cluster's baseline shift under the paragraph's `w:textAlignment` (ECMA-376 §17.3.1.39),
@@ -1406,22 +1413,25 @@ impl<'e> Breaker<'e> {
         };
         let (width, x0) = (self.width, rp.indent_left);
         let (x0, left, right) = if self.rtl_para { (width - x0, width - self.base_right, width - x0) } else { (x0, x0, self.base_right) };
+        // An exact line ignores the grid (`measure`): 0.8 down, as the line before the break.
+        let baseline = self.top
+            + if grid.is_some() && !matches!(rp.line_spacing, LineSpacing::Exactly(_)) {
+                h - desc
+            } else {
+                baseline_offset(rp.line_spacing, asc, h, desc)
+            };
+        let multiple = matches!(rp.line_spacing, LineSpacing::Multiple(_)) && grid.is_none();
         self.lines.push(Line {
             top: self.top,
             height: h,
-            // An exact line ignores the grid (`measure`): 0.8 down, as the line before the break.
-            baseline: self.top
-                + if grid.is_some() && !matches!(rp.line_spacing, LineSpacing::Exactly(_)) {
-                    h - desc
-                } else {
-                    baseline_offset(rp.line_spacing, asc, h, desc)
-                },
+            baseline,
             text_asc: asc,
             text_desc: desc,
             band: match (rp.line_spacing, grid) {
                 (LineSpacing::Multiple(m), None) if m > 1.0 => Some(natural),
                 _ => None,
             },
+            hang: leading_room(self.top + h - baseline, desc, multiple),
             c0: self.n,
             c1: self.n,
             xs: vec![if self.rtl_para { x0 - shift } else { x0 + shift }],
@@ -1517,6 +1527,8 @@ struct Measure {
     text_desc: f32,
     /// The line's single-spacing height when multiple spacing made it taller (see `Line::band`).
     band: Option<f32>,
+    /// How far the leading below the text may hang past the page bottom ([`Line::hang`]).
+    hang: f32,
 }
 
 /// How far a single space in `st` may shrink in the RTF / Compress punctuation squeeze: half a
@@ -2569,6 +2581,18 @@ fn baseline_offset(spacing: LineSpacing, asc: f32, height: f32, desc: f32) -> f3
         LineSpacing::AtLeast(_) => height - desc,
         LineSpacing::Exactly(_) => height * EXACT_BASELINE,
     }
+}
+
+/// Whether an exactly spaced line keeps its baseline where text alone puts it: with text, empty,
+/// or with pictures (`(ascent, descent)`) rising above the text's ascent `asc`.
+fn exact_as_text(text: bool, (obj_asc, obj_desc): (f32, f32), asc: f32) -> bool {
+    text || obj_asc + obj_desc <= 0.0 || obj_asc > asc
+}
+
+/// The room below a line's kept descent `desc` (`below`: from its baseline to its bottom), which
+/// may hang below the page ([`Line::hang`]); none unless `multiple` (multiple spacing off a grid).
+fn leading_room(below: f32, desc: f32, multiple: bool) -> f32 {
+    if multiple { (below - desc).max(0.0) } else { 0.0 }
 }
 
 /// Where an exactly spaced line's baseline sits, as a share of the line's height from its top.
