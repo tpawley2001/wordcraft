@@ -10079,3 +10079,28 @@ fn find_next_from_dialog_does_not_paint_nav_pane_highlights_when_pane_query_diff
     h.run_steps(1);
     assert_eq!(found_count(&mut h), 0, "Find Next with a different query must not paint nav pane highlights");
 }
+
+/// #9421 (from storytold/wordcraft 58658bdeaa): after a pick from the right-click menu's Wrap
+/// Text submenu the page has the keyboard again, so typing and arrow keys act on the document.
+#[test]
+fn context_menu_wrap_text_submenu_returns_focus_to_page() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app());
+    h.run_steps(6);
+    h.state_mut().run("insert.shape", json!({"shape": "rect"})).unwrap();
+    h.step();
+    h.state_mut().run("ui.contextMenu", json!({})).unwrap();
+    h.step();
+    h.step();
+    assert!(h.state().canvas.context_menu_open, "context menu opened");
+
+    h.query_all_by_label("Wrap Text").last().expect("the menu's Wrap Text submenu").hover();
+    h.step();
+    h.step();
+    h.query_all_by_label("Square").last().expect("the submenu's Square item").click();
+    h.step();
+    h.step();
+
+    let canvas = h.state().canvas.widget_id.map(|(id, _)| id);
+    assert!(canvas.is_some_and(|id| h.ctx.memory(|m| m.has_focus(id))), "page regains keyboard focus after Wrap Text submenu action");
+}
