@@ -29,12 +29,13 @@ mod state;
 pub(crate) use nav::snippet_text;
 pub(crate) use state::lenient_width;
 
-#[cfg(test)]
-pub(crate) use comments::comment_draft;
 use comments::comments;
 pub(crate) use comments::{
-    COMMENT_ROWS, CommentCache, CommentDrafts, comment_editor, commit_comment, commit_reply, flush_comment_drafts, has_comment_drafts, reply_editor,
+    COMMENT_ROWS, CommentCache, CommentDrafts, comment_editor, commit_comment, commit_reply, flush_comment_drafts, flush_parked_comment_drafts,
+    has_comment_drafts, reply_editor,
 };
+#[cfg(test)]
+pub(crate) use comments::{comment_draft, put_comment_drafts};
 use host::Content;
 #[cfg(test)]
 pub(crate) use host::apply;

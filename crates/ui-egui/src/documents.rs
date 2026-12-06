@@ -23,7 +23,7 @@ pub(crate) struct Parked {
     /// [`WordApp`]'s `last_saved`: the file the last save of this document wrote.
     last_saved: Option<std::path::PathBuf>,
     /// Comment and reply text typed in this document and not yet written to it.
-    comment_drafts: panes::CommentDrafts,
+    pub(crate) comment_drafts: panes::CommentDrafts,
 }
 
 impl WordApp {

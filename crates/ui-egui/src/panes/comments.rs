@@ -223,19 +223,23 @@ fn field_id(app: &WordApp, ui: &Ui, kind: &str, id: u32) -> egui::Id {
 /// is dropped once written (or when there is nothing to write); a refused edit keeps it.
 pub(crate) fn commit_comment(app: &mut WordApp, id: u32) -> Result<(), String> {
     let Some(text) = drafts(app).edits.get(&id).cloned() else { return Ok(()) };
-    if let Some(part) = app.session.doc.comments.get(&id).map(|c| c.part)
-        && text != app.session.doc.plain_text(StoryRef::Part(part))
-    {
-        app.run("review.editComment", json!({"id": id, "text": text}))?;
+    if let Some(params) = edit_params(&app.session.doc, id, &text) {
+        app.run("review.editComment", params)?;
     }
     drafts(app).edits.remove(&id);
     Ok(())
 }
 
+/// The `review.editComment` that writes `text` to comment `id`, when the comment is there and its text differs.
+fn edit_params(doc: &wordcraft_doc::Document, id: u32, text: &str) -> Option<serde_json::Value> {
+    let part = doc.comments.get(&id)?.part;
+    (text != doc.plain_text(StoryRef::Part(part))).then(|| json!({"id": id, "text": text}))
+}
+
 /// The comment a reply to `id` answers: replies to a reply join its thread.
-fn thread_root(app: &WordApp, id: u32) -> u32 {
-    match app.session.doc.comments.get(&id).and_then(|c| c.parent) {
-        Some(p) if app.session.doc.comments.contains_key(&p) => p,
+fn thread_root(doc: &wordcraft_doc::Document, id: u32) -> u32 {
+    match doc.comments.get(&id).and_then(|c| c.parent) {
+        Some(p) if doc.comments.contains_key(&p) => p,
         _ => id,
     }
 }
@@ -275,12 +279,16 @@ pub(crate) fn reply_editor(app: &mut WordApp, ui: &mut Ui, id: u32, font: Option
 /// draft is dropped once posted; a refused reply keeps it.
 pub(crate) fn commit_reply(app: &mut WordApp, id: u32) -> Result<(), String> {
     let Some(text) = drafts(app).replies.get(&id).cloned() else { return Ok(()) };
-    if !text.trim().is_empty() && app.session.doc.comments.contains_key(&id) {
-        let root = thread_root(app, id);
-        app.run("review.reply", json!({"id": root, "text": text.trim_end()}))?;
+    if let Some(params) = reply_params(&app.session.doc, id, &text) {
+        app.run("review.reply", params)?;
     }
     drafts(app).replies.remove(&id);
     Ok(())
+}
+
+/// The `review.reply` that posts `text` to comment `id`'s thread, when the comment is there and the text isn't blank.
+fn reply_params(doc: &wordcraft_doc::Document, id: u32, text: &str) -> Option<serde_json::Value> {
+    (!text.trim().is_empty() && doc.comments.contains_key(&id)).then(|| json!({"id": thread_root(doc, id), "text": text.trim_end()}))
 }
 
 /// Write every pending comment and reply draft to the document, so a save has them and a close,
@@ -305,4 +313,34 @@ pub(crate) fn flush_comment_drafts(app: &mut WordApp) -> Result<(), String> {
         }
     }
     first
+}
+
+/// Write the comment and reply drafts of a document in the background, while the control channel
+/// addresses its session, before a thread there is resolved (#9335): as in the window, every draft
+/// is tried and one the document refuses stays.
+pub(crate) fn flush_parked_comment_drafts(session: &mut wordcraft_engine::Session, drafts: &mut CommentDrafts) {
+    if drafts.document != session.document_id() {
+        return;
+    }
+    let doc = &session.doc;
+    let edits: Vec<(u32, Option<serde_json::Value>)> = drafts.edits.iter().map(|(id, text)| (*id, edit_params(doc, *id, text))).collect();
+    let replies: Vec<(u32, Option<serde_json::Value>)> = drafts.replies.iter().map(|(id, text)| (*id, reply_params(doc, *id, text))).collect();
+    for (id, params) in edits {
+        if params.is_none_or(|p| session.run("review.editComment", &p).is_ok()) {
+            drafts.edits.remove(&id);
+        }
+    }
+    for (id, params) in replies {
+        if params.is_none_or(|p| session.run("review.reply", &p).is_ok()) {
+            drafts.replies.remove(&id);
+        }
+    }
+}
+
+/// Put a comment edit and a reply draft in the open document, as typing in their fields does.
+#[cfg(test)]
+pub(crate) fn put_comment_drafts(app: &mut WordApp, id: u32, edit: &str, reply: &str) {
+    let d = drafts(app);
+    d.edits.insert(id, edit.to_owned());
+    d.replies.insert(id, reply.to_owned());
 }

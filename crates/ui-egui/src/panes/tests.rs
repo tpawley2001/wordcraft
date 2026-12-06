@@ -1339,3 +1339,106 @@ fn a_resolved_comment_card_stays_read_only_until_reopened() {
     assert_eq!(read(&h, ids[0]), "First comment. Edited.");
     assert!(!crate::panes::has_comment_drafts(h.state()));
 }
+
+/// Resolving a comment with a draft typed in its card writes the draft first (#9196).
+#[cfg(not(target_arch = "wasm32"))]
+mod resolve_drafts {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    use wordcraft_doc::StoryRef;
+    type H = egui_kittest::Harness<'static, crate::WordApp>;
+
+    /// The Comments pane over two paragraphs, with a comment of `texts` on "Alpha" and then "Beta".
+    fn pane(texts: &[&str]) -> H {
+        let mut app = crate::WordApp::new(
+            wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Alpha paragraph one.\n\nBeta paragraph two.")),
+            crate::Services::default(),
+        );
+        for (word, text) in ["Alpha", "Beta"].into_iter().zip(texts) {
+            app.run("select.text", json!({"text": word})).unwrap();
+            app.run("review.newComment", json!({"text": text})).unwrap();
+        }
+        app.run("view.commentsPane", json!({"value": true})).unwrap();
+        super::pane_harness(app)
+    }
+
+    fn read(h: &H, id: u32) -> String {
+        let doc = &h.state().session.doc;
+        doc.plain_text(StoryRef::Part(doc.comments[&id].part))
+    }
+
+    fn click_at(h: &mut H, pos: egui::Pos2) {
+        h.event(egui::Event::PointerMoved(pos));
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+        h.step();
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.run_steps(3);
+    }
+
+    /// The pane's card field showing `text` (a balloon may show the same text further right).
+    fn field(h: &H, text: &str) -> egui::Rect {
+        h.query_all_by_role(Role::MultilineTextInput)
+            .filter(|n| n.value().as_deref() == Some(text))
+            .map(|n| n.rect())
+            .min_by(|a, b| a.min.x.total_cmp(&b.min.x))
+            .expect("the comment's field")
+    }
+
+    /// Click into the field showing `text` and type `typed` at its end, leaving the field focused.
+    fn type_into(h: &mut H, text: &str, typed: &str) {
+        let at = field(h, text).center();
+        click_at(h, at);
+        super::press(h, egui::Key::End, egui::Modifiers::NONE);
+        h.event(egui::Event::Text(typed.into()));
+        h.run_steps(2);
+    }
+
+    /// #9196: resolving a comment while its pane field still holds an uncommitted draft commits
+    /// that draft first rather than hiding and dropping it.
+    #[test]
+    fn resolving_a_comment_while_editing_it_commits_the_pending_draft() {
+        const FIRST: &str = "First comment.";
+        const SECOND: &str = "Second comment.";
+        let mut h = pane(&[FIRST, SECOND]);
+        let ids: Vec<u32> = h.state().session.doc.comments.keys().copied().collect();
+
+        type_into(&mut h, FIRST, " Typed.");
+        assert!(crate::panes::has_comment_drafts(h.state()));
+
+        h.state_mut().run("review.resolveComment", json!({"id": ids[0]})).unwrap();
+        h.run_steps(3);
+        assert!(h.state().session.doc.comments[&ids[0]].resolved);
+        assert_eq!(read(&h, ids[0]), "First comment. Typed.");
+        assert!(!crate::panes::has_comment_drafts(h.state()));
+
+        let page = h.state().canvas.page_rects[0].center();
+        click_at(&mut h, page);
+        type_into(&mut h, SECOND, " Edited.");
+        click_at(&mut h, page);
+        assert_eq!(read(&h, ids[0]), "First comment. Typed.");
+        assert_eq!(read(&h, ids[1]), "Second comment. Edited.");
+    }
+
+    /// #9196: Resolve takes the whole thread, so text typed into a reply is written too, also when a script resolves
+    /// the comment at the caret without naming an id.
+    #[test]
+    fn resolving_a_thread_without_an_id_commits_a_reply_draft() {
+        let mut h = pane(&["First comment."]);
+        let root = *h.state().session.doc.comments.keys().next().expect("a comment");
+        h.state_mut().run("review.reply", json!({"id": root, "text": "A reply."})).unwrap();
+        h.state_mut().run("select.text", json!({"text": "Alpha"})).unwrap();
+        h.run_steps(3);
+
+        type_into(&mut h, "A reply.", " Typed.");
+        assert!(crate::panes::has_comment_drafts(h.state()));
+
+        h.state_mut().execute("review.resolveComment", json!({})).unwrap();
+        h.run_steps(3);
+        let doc = &h.state().session.doc;
+        assert!(doc.comments[&root].resolved);
+        let reply = doc.comments.values().find(|c| c.parent == Some(root)).expect("the reply");
+        assert_eq!(doc.plain_text(StoryRef::Part(reply.part)), "A reply. Typed.");
+        assert!(!crate::panes::has_comment_drafts(h.state()));
+    }
+}

@@ -211,7 +211,15 @@ fn handle_in(app: &mut WordApp, doc: u64, method: &str, p: &Value) -> Outcome {
                     return err(e);
                 }
             }
-            let r = app.session.with_document(doc, |s| s.run(id, &params));
+            // Resolving a thread in a document in the background writes that document's comment and
+            // reply drafts first, as it does in the window (#9335).
+            let parked = app.parked.get_mut(&doc).filter(|_| id == "review.resolveComment");
+            let r = app.session.with_document(doc, |s| {
+                if let Some(parked) = parked {
+                    crate::panes::flush_parked_comment_drafts(s, &mut parked.comment_drafts);
+                }
+                s.run(id, &params)
+            });
             // UI requests the command made carry `document`, so the window can tell they aren't
             // about the document it shows.
             for req in std::mem::take(&mut app.session.ui_requests) {
