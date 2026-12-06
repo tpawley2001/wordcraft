@@ -454,6 +454,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
+    /// On a case-sensitive filesystem, a sibling `OUT` swapped for a symlink `OUT -> out` is the
+    /// entry itself, not the write root its target is (#9396).
+    #[cfg(unix)]
+    #[test]
+    fn a_swapped_case_variant_symlink_is_not_accepted_as_canonical_entry() {
+        let (base, roots) = folders("case-swap");
+        let sibling = base.join("OUT");
+        if std::fs::create_dir(&sibling).is_ok() {
+            std::fs::remove_dir(&sibling).unwrap();
+            std::os::unix::fs::symlink(base.join("out"), &sibling).unwrap();
+            let e = roots.check(&s(sibling), Access::Write).unwrap_err();
+            assert!(e.contains("outside the write root"), "swapped case-variant symlink should be rejected: {e}");
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     #[test]
     fn scopes_nest_and_stay_on_their_thread() {
         let (base, roots) = folders("scopes");
