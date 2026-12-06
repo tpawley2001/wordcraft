@@ -5189,6 +5189,22 @@ fn tracked_style_definition_changes_are_recorded_and_resolved() {
     assert!(s.doc.revisions.is_empty());
 }
 
+/// #8508 (from storytold/wordcraft 0bd4878a34): after Next Change selects a tracked style definition change, Accept
+/// and Move to Next and Reject and Move to Next resolve that change.
+#[test]
+fn accept_and_next_resolves_the_navigated_style_change() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Heading text"}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    for (command, italic) in [("review.rejectAndNext", None), ("review.acceptAndNext", Some(true))] {
+        run(&mut s, "styles.modify", json!({"style": "Heading1", "chr": {"italic": true}}));
+        run(&mut s, "review.nextChange", json!({}));
+        run(&mut s, command, json!({}));
+        assert_eq!(s.doc.styles.get("Heading1").unwrap().chr.italic, italic, "{command} resolves the navigated style definition");
+        assert_eq!(run(&mut s, "review.changes", json!({})), json!([]), "{command} leaves no style change behind");
+    }
+}
+
 /// #2697 review: Update Style to Match Selection also rewrites the selected paragraph. Its body
 /// revision must not make a later property of the same style look like a second author change.
 #[test]
