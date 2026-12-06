@@ -199,6 +199,13 @@ pub(super) fn has_any_picture(s: &Session) -> Option<&'static str> {
     if picture_targets(s).is_empty() { Some("select a picture first") } else { None }
 }
 
+/// Whether the Picture Format commands that format every selected picture have a target: the
+/// main selected object is a picture, or objects were added to the selection and one of them is
+/// a picture, even when a shape was clicked first (#9158).
+pub fn has_picture_format_target(s: &Session) -> bool {
+    matches!(selected(s), Some((_, InlineObject::Image { .. }))) || (!s.also_selected.is_empty() && !picture_targets(s).is_empty())
+}
+
 /// Runs a one-picture command on each selected picture in turn (several selected with Shift or
 /// Ctrl+click, #8832), one undo step. The selection is as it was afterwards.
 pub(super) fn each_picture(s: &mut Session, run: impl Fn(&mut Session) -> CmdResult) -> CmdResult {
