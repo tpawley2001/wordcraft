@@ -23,6 +23,13 @@ impl WordApp {
                 None => params = json!({"force": true}),
             }
         }
+        // A draft of a resolved comment can't be written until the comment is reopened (#9446): Save and close
+        // would lose it, so the document stays open with its draft.
+        if choice == SaveChoice::Save
+            && let Some(comment) = panes::resolved_comment_draft(self)
+        {
+            panes::commit_comment(self, comment)?;
+        }
         let go = match choice {
             SaveChoice::Cancel => false,
             SaveChoice::DontSave => true,

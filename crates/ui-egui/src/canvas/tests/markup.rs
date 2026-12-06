@@ -111,3 +111,76 @@ fn a_footnote_link_shows_its_tip_with_the_caret_in_the_body() {
     assert!(h.query_all_by_label_contains("https://example.com/note").count() > 0, "the footnote's link shows its tip (pointer at {at:?})");
     assert_eq!(h.query_all_by_label_contains("Inserted ").count(), 0, "not the tracked insertion's tip");
 }
+
+// ---------------------------------------------------------------------------------------
+// Comment drafts and history (#9446, #9437)
+// ---------------------------------------------------------------------------------------
+
+/// Whether a comment text field on screen shows `text`.
+fn field_showing(h: &H, text: &str) -> bool {
+    use egui::accesskit::Role;
+    h.query_all_by_role(Role::MultilineTextInput).chain(h.query_all_by_role(Role::TextInput)).any(|n| n.value().as_deref() == Some(text))
+}
+
+fn status_says(a: &WordApp, word: &str) -> bool {
+    a.status_msg.as_ref().is_some_and(|(s, _)| s.contains(word))
+}
+
+/// #9446: undoing Reopen locks the comment again without leaving its draft in an editable field
+/// or writing the draft into the resolved comment.
+#[test]
+fn undoing_comment_reopen_keeps_the_draft_for_the_next_reopen() {
+    let (mut h, id) = comment_harness();
+    h.state_mut().run("review.resolveComment", json!({"id": id, "value": true})).unwrap();
+    h.state_mut().run("review.resolveComment", json!({"id": id, "value": false})).unwrap();
+    steps(&mut h, 3);
+    click_balloon(&mut h, id);
+    type_in(&mut h, "Draft to keep ");
+    let draft = crate::panes::comment_draft(h.state(), id).expect("the balloon has an uncommitted draft");
+    assert!(draft.contains("Draft to keep"));
+    assert_eq!(comment_text(h.state(), id), "Original");
+
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert!(h.state().session.doc.comments[&id].resolved, "Undo takes back Reopen");
+    assert!(h.state().session.can_redo());
+    steps(&mut h, 3);
+    assert!(!field_showing(&h, &draft), "a resolved comment still has no editor");
+    leave_field(&mut h);
+    assert_eq!(crate::panes::comment_draft(h.state(), id).as_deref(), Some(draft.as_str()));
+    assert!(status_says(h.state(), "Reopen"));
+
+    h.state_mut().run("edit.redo", json!({})).unwrap();
+    assert!(!h.state().session.doc.comments[&id].resolved, "Redo reopens the same comment");
+    assert_eq!(crate::panes::comment_draft(h.state(), id).as_deref(), Some(draft.as_str()));
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    steps(&mut h, 3);
+
+    let path = std::env::temp_dir().join(format!("wordcraft-9446-draft-{}.docx", std::process::id()));
+    h.state_mut().run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+    let saved = wordcraft_engine::io::open_path(&path).unwrap();
+    let saved_comment = saved.comments.values().next().unwrap();
+    assert!(saved_comment.resolved);
+    assert_eq!(saved.plain_text(StoryRef::Part(saved_comment.part)), "Original");
+    assert_eq!(crate::panes::comment_draft(h.state(), id).as_deref(), Some(draft.as_str()));
+    assert!(status_says(h.state(), "Reopen"));
+    assert!(!h.state_mut().close_requested(), "the retained draft still counts as unsaved");
+    let close = h.state_mut().run("ui.saveChanges", json!({"answer": "save"}));
+    assert!(close.is_err(), "Save and Close cannot silently discard a refused draft");
+    assert!(h.state().has_document());
+    assert_eq!(crate::panes::comment_draft(h.state(), id).as_deref(), Some(draft.as_str()));
+
+    h.state_mut().run("review.resolveComment", json!({"id": id})).unwrap();
+    assert!(!h.state().session.doc.comments[&id].resolved);
+    let before_edit = h.state().session.undo_depth();
+    h.state_mut().run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+    let saved = wordcraft_engine::io::open_path(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let saved_comment = saved.comments.values().next().unwrap();
+    assert!(!saved_comment.resolved);
+    assert_eq!(saved.plain_text(StoryRef::Part(saved_comment.part)), draft);
+    assert!(crate::panes::comment_draft(h.state(), id).is_none());
+    assert_eq!(h.state().session.undo_depth(), before_edit + 1, "the saved edit is its own undo step");
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(comment_text(h.state(), id), "Original");
+    assert!(!h.state().session.doc.comments[&id].resolved);
+}

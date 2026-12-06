@@ -221,19 +221,58 @@ fn field_id(app: &WordApp, ui: &Ui, kind: &str, id: u32) -> egui::Id {
 
 /// Write a comment's draft text back, when it has one that differs from the comment. The draft
 /// is dropped once written (or when there is nothing to write); a refused edit keeps it.
+/// A draft of a resolved comment (Undo can resolve a thread again while its text is being typed) is refused and
+/// kept until the comment is reopened (#9446).
 pub(crate) fn commit_comment(app: &mut WordApp, id: u32) -> Result<(), String> {
     let Some(text) = drafts(app).edits.get(&id).cloned() else { return Ok(()) };
-    if let Some(params) = edit_params(&app.session.doc, id, &text) {
-        app.run("review.editComment", params)?;
+    match edit_params(&app.session.doc, id, &text) {
+        Ok(Some(params)) => {
+            app.run("review.editComment", params)?;
+        }
+        Ok(None) => {}
+        Err(e) => {
+            app.status(e.clone());
+            return Err(e);
+        }
     }
     drafts(app).edits.remove(&id);
     Ok(())
 }
 
 /// The `review.editComment` that writes `text` to comment `id`, when the comment is there and its text differs.
-fn edit_params(doc: &wordcraft_doc::Document, id: u32, text: &str) -> Option<serde_json::Value> {
-    let part = doc.comments.get(&id)?.part;
-    (text != doc.plain_text(StoryRef::Part(part))).then(|| json!({"id": id, "text": text}))
+/// A resolved comment takes no edit: the draft waits for Reopen.
+fn edit_params(doc: &wordcraft_doc::Document, id: u32, text: &str) -> Result<Option<serde_json::Value>, String> {
+    let Some(comment) = doc.comments.get(&id) else { return Ok(None) };
+    if text == doc.plain_text(StoryRef::Part(comment.part)) {
+        return Ok(None);
+    }
+    if comment.resolved {
+        return Err(tl!("This comment is resolved. Reopen it to save the draft.").to_string());
+    }
+    Ok(Some(json!({"id": id, "text": text})))
+}
+
+/// A comment of the open document whose edit draft is waiting for the comment to be reopened (#9446).
+pub(crate) fn resolved_comment_draft(app: &WordApp) -> Option<u32> {
+    let d = &app.comment_drafts;
+    if d.document != app.session.document_id() {
+        return None;
+    }
+    let doc = &app.session.doc;
+    d.edits.keys().copied().find(|id| doc.comments.get(id).is_some_and(|c| c.resolved))
+}
+
+/// After a command that succeeded: when Undo or Redo resolved a thread again under an edit draft, keep the draft
+/// and say on the status line how to save it (#9446). The history command still acts on its own step.
+pub(crate) fn after_comment_command(app: &mut WordApp, command: &str, succeeded: bool) {
+    if !succeeded {
+        return;
+    }
+    if matches!(command, "edit.undo" | "edit.undoTo" | "edit.redo")
+        && let Some(id) = resolved_comment_draft(app)
+    {
+        let _ = commit_comment(app, id);
+    }
 }
 
 /// The comment a reply to `id` answers: replies to a reply join its thread.
@@ -325,7 +364,9 @@ pub(crate) fn flush_drafts_before_resolve(app: &mut WordApp, params: &serde_json
         None => wordcraft_engine::cmd::review::comment_at_caret(&app.session),
     };
     let thread = target.map(|id| top_of_thread(&app.session.doc, id));
+    // A draft of a comment already resolved waits for Reopen; it must not stop Reopen itself (#9446).
     let edits: Vec<u32> = drafts(app).edits.keys().copied().collect();
+    let edits: Vec<u32> = edits.into_iter().filter(|id| !app.session.doc.comments.get(id).is_some_and(|c| c.resolved)).collect();
     let mut refused = None;
     for id in edits {
         if let Err(e) = commit_comment(app, id)
@@ -364,7 +405,9 @@ pub(crate) fn flush_parked_comment_drafts(session: &mut wordcraft_engine::Sessio
         return;
     }
     let doc = &session.doc;
-    let edits: Vec<(u32, Option<serde_json::Value>)> = drafts.edits.iter().map(|(id, text)| (*id, edit_params(doc, *id, text))).collect();
+    // A draft of a resolved comment is refused and kept for Reopen (#9446).
+    let edits: Vec<(u32, Option<serde_json::Value>)> =
+        drafts.edits.iter().filter_map(|(id, text)| Some((*id, edit_params(doc, *id, text).ok()?))).collect();
     let replies: Vec<(u32, Option<serde_json::Value>)> = drafts.replies.iter().map(|(id, text)| (*id, reply_params(doc, *id, text))).collect();
     for (id, params) in edits {
         if params.is_none_or(|p| session.run("review.editComment", &p).is_ok()) {
@@ -384,4 +427,10 @@ pub(crate) fn put_comment_drafts(app: &mut WordApp, id: u32, edit: &str, reply: 
     let d = drafts(app);
     d.edits.insert(id, edit.to_owned());
     d.replies.insert(id, reply.to_owned());
+}
+
+/// Put an edit draft of comment `id` in the open document, as typing in its field does.
+#[cfg(test)]
+pub(crate) fn set_comment_draft(app: &mut WordApp, id: u32, text: &str) {
+    drafts(app).edits.insert(id, text.to_owned());
 }

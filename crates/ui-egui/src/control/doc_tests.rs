@@ -111,6 +111,45 @@ fn resolving_an_addressed_comment_saves_its_parked_drafts() {
     assert!(!a.document_has_comment_drafts(first));
 }
 
+/// #9446: the parked Resolve preflight saves new edits on open comments. A draft whose comment became resolved
+/// through parked Undo waits for Reopen, without touching the window's document.
+#[test]
+fn parked_undo_cannot_write_a_draft_into_a_resolved_comment() {
+    let mut a = app();
+    let (first, second) = two_documents(&mut a);
+    assert_eq!(exec(&mut a, "view.switchWindows", json!({"id": first}))["ok"], true);
+    let comment = exec(&mut a, "review.newComment", json!({"text": "Original comment"}));
+    let id = comment["result"]["id"].as_u64().expect("a comment was added");
+    let cid = u32::try_from(id).expect("a comment id");
+    let resolve = |a: &mut WordApp, value| {
+        send(a, "engine.execute", json!({"command": "review.resolveComment", "params": {"id": id, "value": value}, "doc": first}))
+    };
+    assert_eq!(resolve(&mut a, true)["ok"], true);
+    assert_eq!(resolve(&mut a, false)["ok"], true);
+    crate::panes::set_comment_draft(&mut a, cid, "Pending parked draft");
+    assert_eq!(exec(&mut a, "view.switchWindows", json!({"id": second}))["ok"], true);
+    let undo = send(&mut a, "engine.execute", json!({"command": "edit.undo", "doc": first}));
+    assert_eq!(undo["ok"], true, "{undo}");
+    assert_eq!(resolve(&mut a, true)["ok"], true);
+    let r = send(&mut a, "engine.execute", json!({"command": "review.comments", "doc": first}));
+    assert_eq!(r["result"][0]["text"], "Original comment");
+    assert_eq!(r["result"][0]["resolved"], true);
+    assert!(a.document_has_comment_drafts(first));
+    assert!(!a.document_has_comment_drafts(second));
+    assert_eq!(a.session.document_id(), second);
+    assert_eq!(body(&a).trim(), "Second");
+
+    assert_eq!(resolve(&mut a, false)["ok"], true);
+    assert!(a.document_has_comment_drafts(first));
+    // The next ordinary Resolve can now save the edit.
+    assert_eq!(resolve(&mut a, true)["ok"], true);
+    let r = send(&mut a, "engine.execute", json!({"command": "review.comments", "doc": first}));
+    assert_eq!(r["result"][0]["text"], "Pending parked draft");
+    assert_eq!(r["result"][0]["resolved"], true);
+    assert!(!a.document_has_comment_drafts(first));
+    assert_eq!(a.session.document_id(), second);
+}
+
 /// W1: `file.close` addressed to a document in the background refuses its unsaved changes
 /// unless forced (only a boolean true), as it does for the window's document (#1268), and closes
 /// only that document.
