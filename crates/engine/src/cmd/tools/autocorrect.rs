@@ -358,8 +358,9 @@ pub struct AutoCap {
     pub(super) prev: String,
     /// The TWo INitial CApitals word as typed ("TWo").
     pub(super) two_caps: Option<String>,
-    /// The English replacement of lowercase i with uppercase I.
-    pub(super) pronoun_i: bool,
+    /// The English replacement of lowercase i with uppercase I: the caret offset the correction
+    /// left, where a Backspace still restores the lowercase i.
+    pub(super) pronoun_i: Option<usize>,
     /// The user backspaced into the word after the change.
     pub(super) backspaced: bool,
 }
@@ -367,13 +368,21 @@ pub struct AutoCap {
 impl AutoCap {
     /// The start of a just-corrected I when Backspace removes the separator after it.
     pub(crate) fn pronoun_before_separator(&self, a: &Pos, f: &Pos, undo_steps: u64) -> Option<Pos> {
-        (self.pronoun_i
+        (self.pronoun_i.is_some()
             && !self.backspaced
             && self.story == f.story
             && self.path == f.path
             && self.start.checked_add(1) == Some(a.off)
             && self.depth.checked_add(1) == Some(undo_steps))
         .then(|| Pos { off: self.start, ..f.clone() })
+    }
+
+    /// Whether a pending lowercase i restore has gone stale: the caret moved away from where the
+    /// correction left it, or a selection was made (#9392).
+    pub(crate) fn pronoun_is_stale(&self, sel: &crate::Selection) -> bool {
+        self.pronoun_i.is_some_and(|caret| {
+            !self.backspaced && (!sel.is_collapsed() || sel.focus.story != self.story || sel.focus.path != self.path || sel.focus.off != caret)
+        })
     }
 
     pub(crate) fn add_exceptions(self, ac: &mut AutoCorrectPrefs) {

@@ -89,7 +89,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
                 && letters.chars().nth(1).is_some_and(char::is_uppercase)
                 && letters.chars().next().is_some_and(char::is_uppercase))
             .then(|| letters.clone()),
-            pronoun_i: false,
+            pronoun_i: None,
             backspaced: false,
         });
         let fixed: String = reps.concat();
@@ -102,7 +102,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     // A rejected pronoun is kept at this occurrence only, including at the start of a sentence.
     let keep_i = s
         .autocap
-        .take_if(|c| c.pronoun_i)
+        .take_if(|c| c.pronoun_i.is_some())
         .is_some_and(|c| english && word == "i" && c.backspaced && c.story == f.story && c.path == f.path && c.start == start);
     let found = if ac.replace_text && !keep_i { ac.replacement_in(&word, english) } else { None };
     // A symbol-font entry ("-->" → Wingdings' arrow) puts its character in that font, as Insert ›
@@ -145,7 +145,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
                 start,
                 prev: String::new(),
                 two_caps: None,
-                pronoun_i: true,
+                pronoun_i: Some(caret),
                 backspaced: false,
             });
         }
@@ -236,7 +236,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
                             start,
                             prev,
                             two_caps: None,
-                            pronoun_i: false,
+                            pronoun_i: None,
                             backspaced: false,
                         });
                     }

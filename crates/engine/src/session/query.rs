@@ -308,6 +308,14 @@ impl Session {
         }
     }
 
+    /// Drop a pending lowercase i restore once the caret has left where AutoCorrect put it
+    /// (#9392): Backspace restores the i only right after the correction.
+    pub(crate) fn drop_stale_pronoun(&mut self) {
+        if self.autocap.as_ref().is_some_and(|c| c.pronoun_is_stale(&self.sel)) {
+            self.autocap = None;
+        }
+    }
+
     /// Move the caret or select text without a command, as a front end does for a right-click,
     /// a click into a header or a balloon. Formatting Backspace carried over stays only if the
     /// caret is still where the character was deleted: once it has been anywhere else, coming
@@ -315,6 +323,7 @@ impl Session {
     pub fn set_selection(&mut self, sel: Selection) {
         self.sel = sel;
         self.drop_stale_carried();
+        self.drop_stale_pronoun();
     }
 
     /// Drop formatting Backspace carried over, wherever the caret is: it is for typing, and a
