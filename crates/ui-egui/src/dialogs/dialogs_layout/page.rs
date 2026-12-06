@@ -318,6 +318,59 @@ const PAGE_NUMBER_FORMATS: [(&str, &str); 6] = [
     ("upperRoman", "I, II, III, …"),
 ];
 
+/// Parse a starting page number typed into `Start at:`: a decimal number, or a Roman numeral or
+/// letter sequence (`i`, `iv`, `a`, `aa`…).
+pub(super) fn parse_page_start(s: &str, format: &str) -> Option<f64> {
+    let s = s.trim();
+    if let Ok(n) = s.parse::<f64>() {
+        return (n.is_finite() && n.fract() == 0.0).then_some(n);
+    }
+    if matches!(format, "lowerLetter" | "upperLetter") {
+        parse_letters(s).or_else(|| parse_roman(s)).map(f64::from)
+    } else {
+        parse_roman(s).or_else(|| parse_letters(s)).map(f64::from)
+    }
+}
+
+/// Parse a canonical Roman numeral (`i`..`mmmcmxcix`, case-insensitive) into its page number.
+fn parse_roman(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    let val = |b: u8| match b.to_ascii_lowercase() {
+        b'i' => Some(1u32),
+        b'v' => Some(5),
+        b'x' => Some(10),
+        b'l' => Some(50),
+        b'c' => Some(100),
+        b'd' => Some(500),
+        b'm' => Some(1000),
+        _ => None,
+    };
+    let mut total = 0u32;
+    let mut prev = 0u32;
+    for &b in s.as_bytes().iter().rev() {
+        let v = val(b)?;
+        if v < prev {
+            total = total.checked_sub(v)?;
+        } else {
+            total = total.checked_add(v)?;
+            prev = v;
+        }
+    }
+    (total > 0 && wordcraft_doc::section::roman(total).eq_ignore_ascii_case(s)).then_some(total)
+}
+
+/// Parse a repeated-letter page numeral (`a`..`z`, `aa`..`zz`, case-insensitive) into its page number.
+fn parse_letters(s: &str) -> Option<u32> {
+    let first = s.chars().next()?.to_ascii_lowercase();
+    if !first.is_ascii_lowercase() || !s.chars().all(|c| c.eq_ignore_ascii_case(&first)) {
+        return None;
+    }
+    let count = u32::try_from(s.len()).ok()?;
+    (1..=30).contains(&count).then(|| (count - 1) * 26 + u32::from(first as u8 - b'a') + 1)
+}
+
 /// The Number format list for a section whose format is `current` (OOXML name): Word's six
 /// formats in Word's order, then `current` with its own sample if it isn't one of them.
 pub(crate) fn page_number_formats(current: &str) -> Vec<(String, String)> {
@@ -370,10 +423,18 @@ pub(super) fn page_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut PageNumber
         });
     });
     crate::widgets::section(ui, tl!("Page numbering"), |ui| {
+        let cont_before = f.cont;
         ui.radio_value(&mut f.cont, true, tl!("Continue from previous section"));
         ui.horizontal(|ui| {
             ui.radio_value(&mut f.cont, false, tl!("Start at:"));
-            ui.add_enabled(!f.cont, egui::DragValue::new(&mut f.start).range(0..=100_000));
+            // As in Word the box can be typed into while numbering continues: a typed number
+            // (0 too, or a Roman numeral or letters) chooses Start at (#5855).
+            let format = f.format.clone();
+            let start = egui::DragValue::new(&mut f.start).range(0..=100_000).custom_parser(move |s| parse_page_start(s, &format));
+            // A click on a radio button wins over the value the box commits as it loses focus.
+            if ui.add(start).changed() && f.cont == cont_before {
+                f.cont = false;
+            }
         });
     });
     let (ok, cancel) = buttons(ui, "OK", true);
