@@ -272,6 +272,18 @@ fn page_texture(app: &WordApp, ctx: &egui::Context, shown: &Previewed, page: usi
     {
         return Some(t);
     }
+    let color = page_image(app, shown, pg, scale);
+    let tex = ctx.load_texture("print_page_preview", color, egui::TextureOptions::LINEAR);
+    let key: TextureKey = (Arc::downgrade(lay), page, scale.to_bits(), (background, drawings));
+    ctx.data_mut(|d| d.insert_temp(id, (key, tex.clone())));
+    Some(tex)
+}
+
+/// A page's pixels for the preview: the page alone, so its texture's edge texels are the page's own and linear
+/// sampling at high zoom never blends the sheet outline into full-bleed content (#9431, #9432).
+fn page_image(app: &WordApp, shown: &Previewed, pg: &wordcraft_layout::Page, scale: f32) -> egui::ColorImage {
+    // File › Options › Display: the preview shows the background and drawings only if they print.
+    let (background, drawings) = (app.session.prefs.print_background, app.session.prefs.print_drawings);
     let doc = shown.report.as_deref().unwrap_or(&app.session.doc);
     let base = wordcraft_render::RenderOptions::default();
     let opts = wordcraft_render::RenderOptions {
@@ -283,11 +295,7 @@ fn page_texture(app: &WordApp, ctx: &egui::Context, shown: &Previewed, page: usi
         ..base
     };
     let img = wordcraft_render::render_page(doc, pg, scale, &opts);
-    let color = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.to_straight());
-    let tex = ctx.load_texture("print_page_preview", color, egui::TextureOptions::LINEAR);
-    let key: TextureKey = (Arc::downgrade(lay), page, scale.to_bits(), (background, drawings));
-    ctx.data_mut(|d| d.insert_temp(id, (key, tex.clone())));
-    Some(tex)
+    egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.to_straight())
 }
 
 /// Return pressed with nothing else to take it: no field or list open and no control focused (a
@@ -710,7 +718,7 @@ fn preview(app: &mut WordApp, ui: &mut Ui, shown: &Previewed) {
                 ui.painter().image(tex.id(), on_sheet, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
             }
         }
-        ui.painter().add(sheet_edge(r, Stroke::new(1.0, t.border_strong)));
+        ui.painter().add(sheet_edge(paper_outline(r, ctx.pixels_per_point()), Stroke::new(1.0, t.border_strong)));
     });
     let rtl = crate::rtl::flows(ui);
     ui.horizontal(|ui| {
@@ -768,6 +776,12 @@ fn preview(app: &mut WordApp, ui: &mut Ui, shown: &Previewed) {
 /// pixel and the pages never hide it.
 fn sheet_edge(sheet: Rect, stroke: Stroke) -> egui::epaint::RectShape {
     egui::epaint::RectShape::stroke(sheet, 0.0, stroke, egui::StrokeKind::Outside)
+}
+
+/// Where the sheet's outline goes: one physical pixel off the paper, so the stroke's antialiasing fades into the
+/// well and never onto a page colour or picture that reaches the sheet's edge (#9431, #9432).
+fn paper_outline(paper: Rect, pixels_per_point: f32) -> Rect {
+    paper.expand(1.0 / pixels_per_point.max(f32::EPSILON))
 }
 
 /// The export "format" of a Word 2003 XML Document: an `.xml` file saved with `format: "wordml2003"`.
@@ -865,6 +879,149 @@ mod tests {
     use super::*;
     use crate::Services;
     use wordcraft_engine::Session;
+
+    const PAPER: wordcraft_doc::Rgb = wordcraft_doc::Rgb(200, 10, 20);
+
+    /// A small page with a page colour, as #9447's tests use (from storytold/wordcraft 77bb865114).
+    fn preview_document(paper: Option<wordcraft_doc::Rgb>) -> wordcraft_doc::Document {
+        let mut doc = wordcraft_doc::Document::new();
+        doc.settings.page_color = paper;
+        doc.last_section.page_w = 72.0;
+        doc.last_section.page_h = 96.0;
+        doc.last_section.margin_left = 8.0;
+        doc.last_section.margin_right = 8.0;
+        doc.last_section.margin_top = 8.0;
+        doc.last_section.margin_bottom = 8.0;
+        doc
+    }
+
+    /// #9431, #9432 (from storytold/wordcraft 77bb865114, #9447): the preview's page texture holds only the page,
+    /// so a page colour reaches all four of its edges with no outline texel for linear sampling to blend in.
+    #[test]
+    fn print_preview_sheet_texture_keeps_all_four_content_edges() {
+        for (paper, expected) in [(Some(PAPER), egui::Color32::from_rgb(200, 10, 20)), (None, egui::Color32::WHITE)] {
+            let mut app = WordApp::new(Session::new(preview_document(paper)), Services::default());
+            app.session.prefs.print_background = true;
+            let ctx = egui::Context::default();
+            let shown = layout_of(&app, &ctx);
+            let image = page_image(&app, &shown, &shown.lay.pages[0], 2.0);
+            assert_eq!(image.size, [144, 192], "only the page is in the texture");
+            assert!(image.pixels.iter().all(|&pixel| pixel == expected), "paper reaches all four edges");
+        }
+    }
+
+    /// The real Print page in a harness, a frame drawn.
+    fn print_harness(app: WordApp) -> egui_kittest::Harness<'static, WordApp> {
+        let mut app = app;
+        app.run("ui.backstage", json!({"value": true, "page": "print"})).unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            app,
+        );
+        h.run_steps(6);
+        h
+    }
+
+    fn sheet_shapes<'a>(shapes: &'a [egui::epaint::ClippedShape], found: &mut Vec<(&'a egui::Shape, Rect)>) {
+        fn collect<'a>(shape: &'a egui::Shape, clip: Rect, found: &mut Vec<(&'a egui::Shape, Rect)>) {
+            if let egui::Shape::Vec(children) = shape {
+                for child in children {
+                    collect(child, clip, found);
+                }
+            } else {
+                found.push((shape, clip));
+            }
+        }
+        for clipped in shapes {
+            collect(&clipped.shape, clipped.clip_rect, found);
+        }
+    }
+
+    /// The preview's paper (the white sheet), its outline and its clip, and the bounds of the page textures on it.
+    fn preview_sheet(h: &egui_kittest::Harness<'static, WordApp>) -> (Rect, egui::epaint::RectShape, Rect, Vec<Rect>) {
+        let edge = Tokens::get(&h.ctx).border_strong;
+        let gap = 1.0 / h.ctx.pixels_per_point();
+        let mut shapes = Vec::new();
+        sheet_shapes(&h.output().shapes, &mut shapes);
+        let (paper, outline, clip) = shapes
+            .iter()
+            .find_map(|&(shape, clip)| match shape {
+                egui::Shape::Rect(outline) if outline.stroke.color == edge && outline.stroke_kind == egui::StrokeKind::Outside => shapes
+                    .iter()
+                    .find_map(|&(paper, _)| match paper {
+                        egui::Shape::Rect(paper)
+                            if paper.fill == egui::Color32::WHITE && (paper.rect.expand(gap).min - outline.rect.min).length() < 0.01 =>
+                        {
+                            Some(paper.rect)
+                        }
+                        _ => None,
+                    })
+                    .map(|paper| (paper, outline.clone(), clip)),
+                _ => None,
+            })
+            .expect("the actual preview emits its paper and outline");
+        let pages = shapes
+            .iter()
+            .filter_map(|&(shape, _)| match shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
+                    let bounds = mesh.calc_bounds();
+                    paper.expand(0.5).contains_rect(bounds).then_some(bounds)
+                }
+                _ => None,
+            })
+            .collect();
+        (paper, outline, clip, pages)
+    }
+
+    /// #9431, #9432 (from storytold/wordcraft 77bb865114, #9447): the outline is painted outside the paper, a
+    /// physical pixel off it, around the page actually drawn, fitted or zoomed in.
+    #[test]
+    fn print_preview_paints_an_outside_outline_around_the_actual_picture() {
+        let mut h = print_harness(WordApp::new(Session::new(preview_document(Some(PAPER))), Services::default()));
+        assert!(h.state().ui.print.zoom.is_none(), "the page fits");
+        for (zoom, fits) in [(None, true), (Some(0.3), true), (Some(5.0), false)] {
+            h.state_mut().ui.print.zoom = zoom;
+            h.run_steps(2);
+            let (paper, outline, clip, pages) = preview_sheet(&h);
+            assert_eq!(outline.fill, egui::Color32::TRANSPARENT);
+            let gap = 1.0 / h.ctx.pixels_per_point();
+            assert!(outline.rect.contains_rect(paper.expand(gap - 0.01)), "the outline's inner edge is off the paper");
+            let visible = if fits { paper } else { paper.intersect(clip) };
+            assert!(
+                pages.iter().any(|page| (page.center() - paper.center()).length() < 2.0 && (page.size() - paper.size()).abs().max_elem() < 4.0),
+                "the outline follows the page texture at zoom {zoom:?}"
+            );
+            if fits {
+                assert!(clip.contains_rect(outline.rect.expand(outline.stroke.width)), "all four outline sides fit");
+            } else {
+                assert!(!clip.contains_rect(paper) && visible.area() > 0.0, "the actual page extends past the clip when zoomed in");
+            }
+        }
+    }
+
+    /// Two pages up on a landscape sheet (from storytold/wordcraft 77bb865114, #9447): the pages fill the sheet
+    /// across and leave white paper above and below them.
+    #[test]
+    fn print_preview_sheet_texture_keeps_white_gutters_for_two_up_landscape() {
+        let mut doc = preview_document(Some(PAPER));
+        let mut second = wordcraft_doc::Paragraph::new();
+        second.props.page_break_before = Some(true);
+        doc.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::new()), wordcraft_doc::para_block(second)];
+        let mut app = WordApp::new(Session::new(doc), Services::default());
+        app.ui.print.pages_per_sheet = "2".into();
+        app.ui.print.orientation = "landscape".into();
+        let h = print_harness(app);
+        let (paper, _, _, pages) = preview_sheet(&h);
+        assert!(paper.width() > paper.height(), "a landscape sheet");
+        assert_eq!(pages.len(), 2, "both pages are on the sheet");
+        let across = pages.iter().fold(Rect::NOTHING, |all, page| all.union(*page));
+        assert!((across.width() - paper.width()).abs() < 2.0, "the pages fill the sheet across");
+        assert!(across.top() > paper.top() + 1.0 && across.bottom() < paper.bottom() - 1.0, "white gutters above and below");
+    }
 
     /// A Document Info choice prints its report: the job says `what`, the preview lays out the
     /// report, and an empty report says why instead of showing pages.
