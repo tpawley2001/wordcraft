@@ -388,6 +388,25 @@ pub(crate) fn place_sub_document(ctx: &mut Ctx, pb: &mut PageBuilder, s: &wordcr
 
 /// A paragraph closing a section before a next page, odd page or even page break, with nothing in
 /// it but bookmarks.
+/// Whether the current page holds the lines of a body paragraph in a text frame anchored down to
+/// the text (`w:vAnchor="text"` or absent, ECMA-376 §17.3.1.11). Margin-anchored frames are left
+/// as they were (not measured).
+fn text_frame_on_page(doc: &Document, pb: &PageBuilder) -> bool {
+    let text_anchored = |b: u32| {
+        pb.framed_blocks.contains(&b)
+            && usize::try_from(b).ok().and_then(|b| doc.body.get(b)).is_some_and(|blk| match &**blk {
+                Block::Para(q) => frame_of(doc, q).is_some_and(|fr| fr.v_anchor != "page" && fr.v_anchor != "margin"),
+                _ => false,
+            })
+    };
+    pb.pages.last().is_some_and(|pg| {
+        pg.items.iter().skip(pb.page_items_start).any(|it| match it {
+            Placed::Lines { story: StoryRef::Body, path, .. } => matches!(path.0.as_slice(), [b] if text_anchored(*b)),
+            _ => false,
+        })
+    })
+}
+
 fn bare_section_mark(pb: &PageBuilder, p: &Paragraph) -> bool {
     p.section.is_some() && pb.next_breaks_page && !pb.web && only_bookmarks(p)
 }
@@ -2172,7 +2191,11 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     // A bare section mark starts no page of its own: the section break after it starts one.
     // A paragraph its own float pushed off a page starts the next one ([`crate::floats::EarlyFloats::breaks`]).
     let forced = pb.early.breaks.contains(&block);
-    let broke_before = (f.pl.rp.page_break_before || forced) && !pb.at_page_top() && !pb.web && !bare_section_mark(pb, p);
+    // A text frame anchored to the text is content above it, though its lines don't move `pb.y`
+    // (Word: a page break before after such a frame starts a new page; one after a frame anchored
+    // to the page doesn't).
+    let at_top = pb.at_page_top() && !text_frame_on_page(ctx.doc, pb);
+    let broke_before = (f.pl.rp.page_break_before || forced) && !at_top && !pb.web && !bare_section_mark(pb, p);
     if broke_before {
         pb.new_page(block, body_top);
     }
