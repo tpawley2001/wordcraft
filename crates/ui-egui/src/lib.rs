@@ -68,6 +68,7 @@ pub mod ribbon;
 pub mod ribbon_fit;
 pub mod rtl;
 pub mod ruler_tabs;
+pub mod screen_text;
 pub mod scroll;
 pub mod select_objects;
 pub mod shape_bar;

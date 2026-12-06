@@ -249,6 +249,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-12-05: P1539: Page text on screen: baselines on whole device pixels, macOS font smoothing widens stems sideways only, the system's text settings are understood (not yet read: craft-libs gap), and File › Options › General › Screen text smoothing offers subpixel (LCD) edges (`view.textSmoothing`). Screen only: PDF, print and exports unchanged (from storytold/wordcraft#8720, #7089). Readiness estimates unchanged.
 - 2026-11-27: P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.
 - 2026-11-21: P0866: Layout: a left tab whose text doesn't fit after its stop goes to the next line with that text and takes the first stop there, as in Word (it used to end the line and leave the text at the margin); a tab at a hanging indent's stop, a leading tab, and a tab whose word wouldn't fit after the next line's first stop stay (#2531, from storytold/wordcraft#2552).
 - 2026-11-21: Each linked text box reads the story's shared layout in place. A box copies the items from its own top down, so only the first box copies the whole layout, and each box keeps room only for the text it shows (from storytold/wordcraft#5454). Readiness unchanged.

@@ -10,6 +10,9 @@ pub(super) fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>, hint
     let mut h = std::collections::hash_map::DefaultHasher::new();
     // A page drawn unhinted mid-zoom must not pass for the hinted page (see [`hint_pages`]).
     hinted.hash(&mut h);
+    // A page drawn under the system's earlier text settings, or the user's earlier smoothing choice, must not pass
+    // for one drawn under these.
+    (crate::screen_text::current().key(), app.session.prefs.text_smoothing).hash(&mut h);
     let v = &app.session.view;
     (v.marks, app.session.prefs.marks, v.markup_mode(), v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
     (v.read_mode, v.read_page_color, app.session.prefs.paper_color).hash(&mut h);
@@ -500,6 +503,9 @@ pub(crate) fn immersive_paper(color: &str, none_paper: wordcraft_doc::props::Rgb
 /// header/body dimming.
 pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_render::RenderOptions {
     let mut opts = screen_render_options();
+    // Pages, and only pages, follow the system's own text settings once they are known ([`crate::screen_text`]);
+    // `view_key` has them, so a change redraws the pages.
+    crate::screen_text::current().apply(&mut opts);
     opts.display.marks = app.session.view.marks;
     opts.display.always = app.session.prefs.marks;
     opts.display.bookmarks = app.session.prefs.show_bookmarks;
@@ -594,15 +600,68 @@ fn selected_fields(app: &WordApp) -> Vec<Pos> {
     out
 }
 
-/// Render options for page rasters shown on screen, so a page looks as text does in the
-/// platform's other apps (exports never change): on macOS, text is darkened the way the system
-/// draws it; on Linux and the BSDs it is hinted lightly, as FreeType's `hintslight` draws it
-/// there (not darkened: hinted text already has FreeType's weight, and darkening made it
-/// look semi-bold).
-pub(crate) fn screen_render_options() -> wordcraft_render::RenderOptions {
-    wordcraft_render::RenderOptions {
-        text_darkening: cfg!(target_os = "macos"),
-        hinting: cfg!(all(unix, not(target_os = "macos"))),
-        ..Default::default()
+/// Subpixel (LCD) text for the page rasters of a screen with `ppp` device pixels per point, as File › Options ›
+/// General › Screen text smoothing says. "Use system setting" draws it where the system asks for it
+/// ([`crate::screen_text`]) and the screen is below two device pixels per point: on a denser screen the stripes are
+/// too fine to gain from, and a page has four times the pixels to rasterise three times. "Subpixel (LCD)" draws it
+/// on any screen, in the system's stripe order, RGB when it names none (macOS never does).
+pub(super) fn lcd_for(
+    choice: wordcraft_engine::cmd::view::TextSmoothing,
+    asked: Option<crate::screen_text::SubpixelOrder>,
+    stripes: Option<crate::screen_text::SubpixelOrder>,
+    ppp: f32,
+) -> Option<wordcraft_render::LcdOrder> {
+    use crate::screen_text::SubpixelOrder;
+    use wordcraft_engine::cmd::view::TextSmoothing;
+    use wordcraft_render::LcdOrder;
+    let order = |stripes: SubpixelOrder| match stripes {
+        SubpixelOrder::Rgb => LcdOrder::Rgb,
+        SubpixelOrder::Bgr => LcdOrder::Bgr,
+    };
+    match choice {
+        TextSmoothing::Grayscale => None,
+        // The user's own choice, in the order of their screen even where the system has smoothing off (a BGR panel
+        // with ClearType off must not get RGB edges).
+        TextSmoothing::Subpixel => Some(asked.or(stripes).map(order).unwrap_or(LcdOrder::Rgb)),
+        // Written so a density that isn't a number is greyscale too.
+        TextSmoothing::System => asked.map(order).filter(|_| ppp < 2.0),
     }
+}
+
+/// Subpixel text for this frame's page rasters: [`lcd_for`] with the user's choice and what the system says, on a
+/// screen of `ppp` device pixels per point. None while a pointer zoom moves (`zooming`): its rasters are stretched
+/// to in-between sizes, and a stretched raster's colour edges miss their stripes. A page raster takes it only where
+/// it is drawn at the screen's own scale, one raster pixel per device pixel ([`own_scale`]).
+pub(super) fn frame_lcd(app: &WordApp, ppp: f32, zooming: bool) -> Option<wordcraft_render::LcdOrder> {
+    let text = crate::screen_text::current();
+    lcd_for(app.session.prefs.text_smoothing, text.subpixel, text.stripes, ppp).filter(|_| !zooming)
+}
+
+/// Is a page raster made at `scale_px` pixels per point the screen's own at `screen_px` device pixels per point
+/// (the view's scale times the screen's density)? Not where the page was rasterised smaller to fit the largest
+/// texture: such a raster is scaled up on its way to the screen.
+pub(super) fn own_scale(scale_px: f32, screen_px: f32) -> bool {
+    scale_px.is_finite() && screen_px.is_finite() && (scale_px - screen_px).abs() <= 0.0001_f32.max(screen_px.abs() * 0.0001)
+}
+
+/// Render options for rasters shown on screen other than the pages themselves (style and font previews, a dragged
+/// object), so their text looks as it does in the platform's other apps (exports never change): on macOS it is
+/// darkened the way the system draws it; on Linux and the BSDs it is hinted lightly, as FreeType's `hintslight`
+/// draws it there (not darkened: hinted text already has FreeType's weight, and darkening made it look semi-bold).
+/// Baselines sit on whole device pixels (hinting does that; unhinted text is moved there). These are fixed per
+/// platform: such rasters are cached without the system's text settings in their keys, so they must not follow
+/// them. Pages do ([`page_render_options`]).
+pub(crate) fn screen_render_options() -> wordcraft_render::RenderOptions {
+    let mut opts = wordcraft_render::RenderOptions { baseline_snap: true, ..Default::default() };
+    crate::screen_text::ScreenText::PLATFORM.apply(&mut opts);
+    opts
+}
+
+/// Render options for the template thumbnails of File › New: the platform's text, as [`screen_render_options`],
+/// without the baseline snapping. A thumbnail is a page shrunk to a tile, drawn as it was before pages were
+/// sharpened.
+pub(crate) fn thumbnail_render_options() -> wordcraft_render::RenderOptions {
+    let mut opts = wordcraft_render::RenderOptions::default();
+    crate::screen_text::ScreenText::PLATFORM.apply(&mut opts);
+    opts
 }

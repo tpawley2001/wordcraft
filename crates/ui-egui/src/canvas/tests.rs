@@ -5969,6 +5969,77 @@ fn a_raster_is_stretched_at_most_half_again_during_a_zoom() {
 }
 
 #[test]
+fn only_pages_follow_the_systems_text_settings() {
+    use crate::screen_text::ScreenText;
+    // Previews and thumbnails are cached without the system's settings in their keys: they are
+    // drawn the platform's fixed way. Thumbnails are not baseline-snapped either.
+    let (screen, thumb) = (screen_render_options(), thumbnail_render_options());
+    for opts in [&screen, &thumb] {
+        assert_eq!((opts.text_darkening, opts.hinting, opts.lcd), (ScreenText::PLATFORM.darkening, ScreenText::PLATFORM.hinting, None));
+    }
+    assert!(screen.baseline_snap && !thumb.baseline_snap);
+    // A page takes the same until the app has asked the system (tests never do).
+    let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let page = page_render_options(&a, false);
+    assert_eq!((page.text_darkening, page.hinting, page.baseline_snap), (screen.text_darkening, screen.hinting, true));
+}
+
+#[test]
+fn subpixel_text_follows_the_choice_the_system_and_the_screen() {
+    use super::pages::lcd_for;
+    use crate::screen_text::SubpixelOrder::{Bgr, Rgb};
+    use wordcraft_engine::cmd::view::TextSmoothing::{Grayscale, Subpixel, System};
+    use wordcraft_render::LcdOrder;
+    // Use system setting: where the system asks for it, in its order, below 2x only.
+    assert_eq!(lcd_for(System, Some(Rgb), Some(Rgb), 1.0), Some(LcdOrder::Rgb));
+    assert_eq!(lcd_for(System, Some(Bgr), Some(Bgr), 1.5), Some(LcdOrder::Bgr));
+    assert_eq!(lcd_for(System, Some(Rgb), Some(Rgb), 2.0), None, "a high-density screen");
+    assert_eq!(lcd_for(System, Some(Rgb), Some(Rgb), f32::NAN), None);
+    assert_eq!(lcd_for(System, None, None, 1.0), None, "the system asks for greyscale, or says nothing");
+    assert_eq!(lcd_for(System, None, Some(Bgr), 1.0), None, "a known stripe order is not a request");
+    // The user's own choice wins on any screen; RGB when the system names no order.
+    assert_eq!(lcd_for(Subpixel, None, None, 2.0), Some(LcdOrder::Rgb));
+    assert_eq!(lcd_for(Subpixel, Some(Bgr), Some(Bgr), 3.0), Some(LcdOrder::Bgr));
+    // A BGR panel whose system has smoothing off (ClearType off on Windows, greyscale on a
+    // Linux desktop) still gets BGR edges, not RGB ones.
+    assert_eq!(lcd_for(Subpixel, None, Some(Bgr), 1.0), Some(LcdOrder::Bgr));
+    let cleartype_off = crate::screen_text::ScreenText::from_windows(Some("0"), Some(2), Some(0));
+    assert_eq!(lcd_for(Subpixel, cleartype_off.subpixel, cleartype_off.stripes, 1.0), Some(LcdOrder::Bgr));
+    assert_eq!(lcd_for(System, cleartype_off.subpixel, cleartype_off.stripes, 1.0), None);
+    for (asked, stripes) in [(None, None), (Some(Rgb), Some(Rgb)), (None, Some(Bgr))] {
+        assert_eq!(lcd_for(Grayscale, asked, stripes, 1.0), None);
+    }
+}
+
+/// This branch's page view rasterises pages itself, at the view's scale times the screen's density, and places each
+/// raster texel-aligned at its own size; upstream's shared page view needed a place-sized picture for the same. Here
+/// subpixel text goes only on a raster at that scale, never mid-zoom (stretched rasters), and the choice redraws
+/// the pages.
+#[test]
+fn page_rasters_take_subpixel_text_only_at_the_screens_own_scale() {
+    use super::pages::{frame_lcd, own_scale};
+    use wordcraft_render::LcdOrder;
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    // Greyscale until chosen (tests never ask the system).
+    assert_eq!(frame_lcd(&a, 1.0, false), None);
+    let grey = view_key(&a, false, None, true);
+    a.run("view.textSmoothing", json!({"value": "subpixel"})).unwrap();
+    assert_ne!(view_key(&a, false, None, true), grey, "a page drawn the other way is another raster");
+    assert_eq!(frame_lcd(&a, 1.0, false), Some(LcdOrder::Rgb));
+    assert_eq!(frame_lcd(&a, 2.0, false), Some(LcdOrder::Rgb), "the user's choice holds on a dense screen");
+    assert_eq!(frame_lcd(&a, 1.0, true), None, "not while a pointer zoom stretches the rasters");
+    // The screen's own scale, and one lowered to fit the largest texture.
+    let screen = 96.0 / 72.0 * 1.1 * 2.0;
+    assert!(own_scale(screen, screen));
+    assert!(!own_scale(screen * 0.9, screen));
+    for hostile in [f32::NAN, f32::INFINITY] {
+        assert!(!own_scale(hostile, screen) && !own_scale(screen, hostile), "{hostile}");
+    }
+    a.run("view.textSmoothing", json!({"value": "grayscale"})).unwrap();
+    assert_eq!(frame_lcd(&a, 1.0, false), None);
+}
+
+#[test]
 fn screen_paper_color_changes_raster_and_cache_without_changing_export_paper() {
     use wordcraft_doc::props::Rgb;
     let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
