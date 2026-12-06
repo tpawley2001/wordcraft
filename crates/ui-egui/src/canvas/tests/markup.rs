@@ -126,6 +126,15 @@ fn status_says(a: &WordApp, word: &str) -> bool {
     a.status_msg.as_ref().is_some_and(|(s, _)| s.contains(word))
 }
 
+fn click_point(h: &mut H, at: egui::Pos2) {
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(h, 3);
+}
+
 /// #9446: undoing Reopen locks the comment again without leaving its draft in an editable field
 /// or writing the draft into the resolved comment.
 #[test]
@@ -183,4 +192,61 @@ fn undoing_comment_reopen_keeps_the_draft_for_the_next_reopen() {
     h.state_mut().run("edit.undo", json!({})).unwrap();
     assert_eq!(comment_text(h.state(), id), "Original");
     assert!(!h.state().session.doc.comments[&id].resolved);
+}
+
+/// #9437: bringing back a lower-id reply through Undo must not move another reply's draft onto it.
+#[test]
+fn saving_a_reply_draft_after_undo_keeps_its_original_reply() {
+    use egui::accesskit::Role;
+
+    let (mut h, root) = comment_harness();
+    let a = h.state_mut();
+    let reply = |a: &mut WordApp, text: &str| {
+        let result = a.run("review.reply", json!({"id": root, "text": text})).unwrap();
+        u32::try_from(result["id"].as_u64().unwrap()).unwrap()
+    };
+    let b = reply(a, "Reply B");
+    let c = reply(a, "Reply C");
+    assert!(b < c);
+    a.run("review.deleteComment", json!({"id": b})).unwrap();
+    a.run("review.resolveComment", json!({"id": root, "value": true})).unwrap();
+    a.run("review.resolveComment", json!({"id": root, "value": false})).unwrap();
+    a.run("view.commentsPane", json!({"value": true})).unwrap();
+    steps(&mut h, 3);
+    let field = h
+        .query_all_by_role(Role::MultilineTextInput)
+        .chain(h.query_all_by_role(Role::TextInput))
+        .filter(|node| node.value().as_deref() == Some("Reply C"))
+        .map(|node| node.rect())
+        .min_by(|x, y| x.min.x.total_cmp(&y.min.x))
+        .expect("the pane shows Reply C's editor")
+        .center();
+    click_point(&mut h, field);
+    type_in(&mut h, "Edited ");
+    let draft = crate::panes::comment_draft(h.state(), c).expect("the pane has an uncommitted reply draft");
+    assert!(draft.contains("Edited"));
+    assert_eq!(comment_text(h.state(), c), "Reply C");
+
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert!(h.state().session.doc.comments[&c].resolved);
+    steps(&mut h, 3);
+    leave_field(&mut h);
+    assert_eq!(crate::panes::comment_draft(h.state(), c).as_deref(), Some(draft.as_str()));
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(comment_text(h.state(), b), "Reply B");
+    assert_eq!(comment_text(h.state(), c), "Reply C");
+
+    let path = std::env::temp_dir().join(format!("wordcraft-9448-reply-draft-{}.docx", std::process::id()));
+    h.state_mut().run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+    assert_eq!(comment_text(h.state(), root), "Original");
+    assert_eq!(comment_text(h.state(), b), "Reply B");
+    assert_eq!(comment_text(h.state(), c), draft);
+    assert!(crate::panes::comment_draft(h.state(), c).is_none());
+    let saved = wordcraft_engine::io::open_path(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let mut replies =
+        saved.comments.values().filter(|comment| comment.parent.is_some()).map(|comment| saved.plain_text(StoryRef::Part(comment.part)));
+    assert!(replies.clone().any(|text| text == "Reply B"));
+    assert!(replies.any(|text| text == draft));
 }

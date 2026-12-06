@@ -139,6 +139,10 @@ fn parked_undo_cannot_write_a_draft_into_a_resolved_comment() {
     assert_eq!(a.session.document_id(), second);
     assert_eq!(body(&a).trim(), "Second");
 
+    assert_eq!(exec(&mut a, "view.switchWindows", json!({"id": first}))["ok"], true);
+    assert_eq!(crate::panes::comment_draft(&a, cid).as_deref(), Some("Pending parked draft"));
+    assert_eq!(exec(&mut a, "view.switchWindows", json!({"id": second}))["ok"], true);
+
     assert_eq!(resolve(&mut a, false)["ok"], true);
     assert!(a.document_has_comment_drafts(first));
     // The next ordinary Resolve can now save the edit.
@@ -147,6 +151,30 @@ fn parked_undo_cannot_write_a_draft_into_a_resolved_comment() {
     assert_eq!(r["result"][0]["text"], "Pending parked draft");
     assert_eq!(r["result"][0]["resolved"], true);
     assert!(!a.document_has_comment_drafts(first));
+    assert_eq!(a.session.document_id(), second);
+}
+
+/// #9437: Undo can remove the drafted reply while its document is parked, and its id is reused later.
+#[test]
+fn parked_undo_clears_a_reply_draft_before_its_id_is_reused() {
+    let mut a = app();
+    let (first, second) = two_documents(&mut a);
+    let addressed = |a: &mut WordApp, command, params| send(a, "engine.execute", json!({"command": command, "params": params, "doc": first}));
+    assert_eq!(exec(&mut a, "view.switchWindows", json!({"id": first}))["ok"], true);
+    let root = addressed(&mut a, "review.newComment", json!({"text": "Root"}))["result"]["id"].as_u64().unwrap();
+    let reply = |a: &mut WordApp, text| addressed(a, "review.reply", json!({"id": root, "text": text}))["result"]["id"].as_u64().unwrap();
+    reply(&mut a, "Earlier reply");
+    let removed = reply(&mut a, "Drafted reply");
+    crate::panes::set_comment_draft(&mut a, removed.try_into().unwrap(), "Unsaved edit");
+    assert_eq!(exec(&mut a, "view.switchWindows", json!({"id": second}))["ok"], true);
+
+    assert_eq!(addressed(&mut a, "edit.undo", json!({}))["ok"], true);
+    assert!(!a.document_has_comment_drafts(first), "the original reply has disappeared");
+    assert_eq!(reply(&mut a, "New reply"), removed, "the engine reused the old id");
+    assert_eq!(addressed(&mut a, "review.resolveComment", json!({"id": root}))["ok"], true);
+    let list = addressed(&mut a, "review.comments", json!({}));
+    assert_eq!(list["result"][1]["text"], "Earlier reply");
+    assert_eq!(list["result"][2]["text"], "New reply");
     assert_eq!(a.session.document_id(), second);
 }
 

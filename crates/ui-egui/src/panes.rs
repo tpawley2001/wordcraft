@@ -32,7 +32,7 @@ pub(crate) use state::lenient_width;
 use comments::comments;
 pub(crate) use comments::{
     COMMENT_ROWS, CommentCache, CommentDrafts, after_comment_command, comment_editor, commit_comment, commit_reply, flush_comment_drafts,
-    flush_drafts_before_resolve, flush_parked_comment_drafts, has_comment_drafts, reply_editor, resolved_comment_draft,
+    flush_drafts_before_resolve, has_comment_drafts, reply_editor, resolved_comment_draft, run_parked_command,
 };
 #[cfg(test)]
 pub(crate) use comments::{comment_draft, put_comment_drafts, set_comment_draft};

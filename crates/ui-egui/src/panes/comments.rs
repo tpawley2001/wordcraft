@@ -262,17 +262,50 @@ pub(crate) fn resolved_comment_draft(app: &WordApp) -> Option<u32> {
     d.edits.keys().copied().find(|id| doc.comments.get(id).is_some_and(|c| c.resolved))
 }
 
-/// After a command that succeeded: when Undo or Redo resolved a thread again under an edit draft, keep the draft
-/// and say on the status line how to save it (#9446). The history command still acts on its own step.
+/// Drop the edit drafts of comments a command removed (an Undo of the reply they were typed in, say), so a comment
+/// added later with the same id never takes them (#9437). True when one was dropped.
+fn drop_orphan_drafts(session: &wordcraft_engine::Session, drafts: &mut CommentDrafts) -> bool {
+    if drafts.document != session.document_id() {
+        return false;
+    }
+    let before = drafts.edits.len();
+    drafts.edits.retain(|id, _| session.doc.comments.contains_key(id));
+    drafts.edits.len() != before
+}
+
+/// After a command that succeeded: drop drafts whose comment is gone, and when Undo or Redo resolved a thread
+/// again under an edit draft, keep the draft and say on the status line how to save it (#9446). The history
+/// command still acts on its own step.
 pub(crate) fn after_comment_command(app: &mut WordApp, command: &str, succeeded: bool) {
     if !succeeded {
         return;
+    }
+    if drop_orphan_drafts(&app.session, &mut app.comment_drafts) {
+        app.status(tl!("The comment was removed. Its draft could not be saved.").to_string());
     }
     if matches!(command, "edit.undo" | "edit.undoTo" | "edit.redo")
         && let Some(id) = resolved_comment_draft(app)
     {
         let _ = commit_comment(app, id);
     }
+}
+
+/// Run `command` in a document in the background, addressed by the control channel, with the same draft rules
+/// as the window: Resolve writes its drafts first (#9335), and a draft whose comment the command removed is
+/// dropped (#9437).
+pub(crate) fn run_parked_command(
+    session: &mut wordcraft_engine::Session,
+    drafts: Option<&mut CommentDrafts>,
+    command: &str,
+    params: &serde_json::Value,
+) -> wordcraft_engine::CmdResult {
+    let Some(drafts) = drafts else { return session.run(command, params) };
+    if command == "review.resolveComment" {
+        flush_parked_comment_drafts(session, drafts);
+    }
+    let r = session.run(command, params);
+    drop_orphan_drafts(session, drafts);
+    r
 }
 
 /// The comment a reply to `id` answers: replies to a reply join its thread.
@@ -400,7 +433,7 @@ fn top_of_thread(doc: &wordcraft_doc::Document, id: u32) -> u32 {
 /// Write the comment and reply drafts of a document in the background, while the control channel
 /// addresses its session, before a thread there is resolved (#9335): as in the window, every draft
 /// is tried and one the document refuses stays.
-pub(crate) fn flush_parked_comment_drafts(session: &mut wordcraft_engine::Session, drafts: &mut CommentDrafts) {
+fn flush_parked_comment_drafts(session: &mut wordcraft_engine::Session, drafts: &mut CommentDrafts) {
     if drafts.document != session.document_id() {
         return;
     }
