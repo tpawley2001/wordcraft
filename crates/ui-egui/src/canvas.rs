@@ -2471,13 +2471,23 @@ pub(crate) fn list_level_rects(
     layout.label_rects_matching(&targets)
 }
 
+/// The matches Find marks on the page: Reading Highlight's, or else the Navigation pane's while
+/// it is open, but only for the query its search box shows, so a Find dialog search or a stale
+/// pane query leaves no highlights, as in Word (#9408).
+pub(crate) fn found_marks(app: &mut WordApp) -> Vec<(Pos, Pos)> {
+    if !app.session.find.highlight && (app.nav_query.is_empty() || app.nav_query != app.session.find.query) {
+        return Vec::new();
+    }
+    app.session.find_highlights().iter().take(5000).cloned().collect()
+}
+
 /// Find › Reading Highlight, or the Navigation pane's matches. Their places are the document's,
 /// not the preview's. The match the selection is on stands out from the rest.
 fn find_marks(app: &mut WordApp, painter: &egui::Painter, rects: &[Rect], layout: &DocLayout, scale: f32, t: &Tokens) {
     if preview_sel(app).is_some() {
         return;
     }
-    let marks: Vec<(Pos, Pos)> = app.session.find_highlights().iter().take(5000).cloned().collect();
+    let marks = found_marks(app);
     let current = app.session.sel.ordered();
     for (a, b) in &marks {
         let color = if (a, b) == (&current.0, &current.1) { t.find_current } else { t.find_highlight };

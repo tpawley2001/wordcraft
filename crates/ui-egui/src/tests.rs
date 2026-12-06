@@ -10053,3 +10053,54 @@ fn nav_pane_search_highlights_stay_across_tab_switches() {
     h.run_steps(3);
     assert!(h.state_mut().session.find_highlights().is_empty(), "clearing the search box takes the highlights away");
 }
+
+/// #9408 (from storytold/wordcraft ee58177dd0): the page marks Navigation pane matches only for
+/// the query in the pane's search box; Find Next with other text, or an empty box, marks none.
+#[test]
+fn find_next_from_dialog_does_not_paint_nav_pane_highlights_when_pane_query_differs() {
+    let doc = wordcraft_doc::Document::from_text("Kilns fire clay. Kilns cool.");
+    let mut h = harness(WordApp::new(Session::new(doc), Services::default()));
+    h.state_mut().session.view.nav_pane = true;
+    h.run_steps(2);
+    let found_count = |h: &mut egui_kittest::Harness<WordApp>| crate::canvas::found_marks(h.state_mut()).len();
+
+    // Navigation pane search box is empty: edit.findNext must not paint all matches.
+    h.state_mut().run("edit.findNext", json!({"text": "Kilns"})).unwrap();
+    h.run_steps(1);
+    assert_eq!(found_count(&mut h), 0, "empty nav pane search box must not highlight Find Next matches");
+
+    // Navigation pane holds a different query ("cool"): edit.findNext for "Kilns" must not paint "Kilns" matches.
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    h.event(egui::Event::Text("cool".into()));
+    h.run_steps(2);
+    assert_eq!(found_count(&mut h), 1, "nav pane search highlights its own query");
+    h.state_mut().run("edit.findNext", json!({"text": "Kilns"})).unwrap();
+    h.run_steps(1);
+    assert_eq!(found_count(&mut h), 0, "Find Next with a different query must not paint nav pane highlights");
+}
+
+/// #9421 (from storytold/wordcraft 58658bdeaa): after a pick from the right-click menu's Wrap
+/// Text submenu the page has the keyboard again, so typing and arrow keys act on the document.
+#[test]
+fn context_menu_wrap_text_submenu_returns_focus_to_page() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app());
+    h.run_steps(6);
+    h.state_mut().run("insert.shape", json!({"shape": "rect"})).unwrap();
+    h.step();
+    h.state_mut().run("ui.contextMenu", json!({})).unwrap();
+    h.step();
+    h.step();
+    assert!(h.state().canvas.context_menu_open, "context menu opened");
+
+    h.query_all_by_label("Wrap Text").last().expect("the menu's Wrap Text submenu").hover();
+    h.step();
+    h.step();
+    h.query_all_by_label("Square").last().expect("the submenu's Square item").click();
+    h.step();
+    h.step();
+
+    let canvas = h.state().canvas.widget_id.map(|(id, _)| id);
+    assert!(canvas.is_some_and(|id| h.ctx.memory(|m| m.has_focus(id))), "page regains keyboard focus after Wrap Text submenu action");
+}
