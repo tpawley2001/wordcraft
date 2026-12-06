@@ -28,6 +28,7 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     }
     if r.changed() || picked.is_some() {
         app.ui.nav_tab = "results".into();
+        app.nav_query = q.clone();
         ui.data_mut(|d| d.insert_temp(qid, q.clone()));
         if !q.is_empty() {
             let before = app.session.sel.clone();
