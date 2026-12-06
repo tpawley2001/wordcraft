@@ -250,9 +250,10 @@ impl WordApp {
             return r;
         }
         // Resolve takes a whole thread, found from a reply's id or the caret, and its fields turn read-only: every
-        // draft is written first, for scripts and agents too (#9196). A refused draft stays.
+        // draft is written first, for scripts and agents too (#9196). A refused draft stays, and a refused edit in
+        // the thread being resolved leaves it unresolved (#9190).
         if id == "review.resolveComment" {
-            let _ = panes::flush_comment_drafts(self);
+            panes::flush_drafts_before_resolve(self, &params)?;
         }
         if id == "file.close" {
             return self.close_document(&params);

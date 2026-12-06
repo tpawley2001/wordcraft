@@ -315,6 +315,47 @@ pub(crate) fn flush_comment_drafts(app: &mut WordApp) -> Result<(), String> {
     first
 }
 
+/// Write every pending draft before `review.resolveComment` runs with `params` (#9196): a resolved comment takes
+/// no edits, so a draft still open then would be lost. When the document refuses an edit of a comment in the
+/// thread being resolved, that refusal is returned so the thread stays unresolved and keeps its draft (#9190);
+/// refusals elsewhere stay on the status line and the resolve goes on.
+pub(crate) fn flush_drafts_before_resolve(app: &mut WordApp, params: &serde_json::Value) -> Result<(), String> {
+    let target = match params.get("id") {
+        Some(id) => id.as_u64().and_then(|n| u32::try_from(n).ok()),
+        None => wordcraft_engine::cmd::review::comment_at_caret(&app.session),
+    };
+    let thread = target.map(|id| top_of_thread(&app.session.doc, id));
+    let edits: Vec<u32> = drafts(app).edits.keys().copied().collect();
+    let mut refused = None;
+    for id in edits {
+        if let Err(e) = commit_comment(app, id)
+            && refused.is_none()
+            && thread.is_some_and(|t| top_of_thread(&app.session.doc, id) == t)
+        {
+            refused = Some(e);
+        }
+    }
+    let replies: Vec<u32> = drafts(app).replies.keys().copied().collect();
+    for id in replies {
+        let _ = commit_reply(app, id);
+    }
+    refused.map_or(Ok(()), Err)
+}
+
+/// The first comment of `id`'s thread, following replies to replies up; a parent cycle from a hostile file ends
+/// the walk.
+fn top_of_thread(doc: &wordcraft_doc::Document, id: u32) -> u32 {
+    let mut root = id;
+    let mut seen = std::collections::BTreeSet::new();
+    while seen.insert(root) {
+        match doc.comments.get(&root).and_then(|c| c.parent).filter(|p| doc.comments.contains_key(p)) {
+            Some(parent) => root = parent,
+            None => break,
+        }
+    }
+    root
+}
+
 /// Write the comment and reply drafts of a document in the background, while the control channel
 /// addresses its session, before a thread there is resolved (#9335): as in the window, every draft
 /// is tried and one the document refuses stays.

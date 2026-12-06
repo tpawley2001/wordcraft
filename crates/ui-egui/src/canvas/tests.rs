@@ -2565,6 +2565,57 @@ fn a_refused_comment_edit_keeps_the_draft() {
     assert!(text.contains("Edited"), "the typed text survived the refusal: {text:?}");
 }
 
+/// #9190: resolving a comment while its balloon is being edited keeps what was typed.
+#[test]
+fn resolving_a_comment_mid_edit_keeps_the_typed_text() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, id) = comment_harness();
+    click_balloon(&mut h, id);
+    type_in(&mut h, "Typed ");
+    let resolve = h.get_by_label("Resolve").rect().center();
+    h.event(egui::Event::PointerMoved(resolve));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: resolve, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    for _ in 0..3 {
+        h.step();
+    }
+    assert!(h.state().session.doc.comments[&id].resolved);
+    assert_eq!(crate::panes::comment_draft(h.state(), id), None, "resolving ends the edit");
+    leave_field(&mut h);
+    let text = comment_text(h.state(), id);
+    assert!(text.contains("Typed "), "{text:?}");
+}
+
+/// #9190: when the document refuses the open edit of a comment in the thread being resolved, the thread stays
+/// unresolved and keeps the draft; a refused draft in another thread doesn't stop that one's resolve. Protection
+/// refuses Resolve itself, so the edit here is refused the way a damaged file's would be: the reply's text story is
+/// gone, so `review.editComment` can't write it, while Resolve only marks the thread.
+#[test]
+fn a_refused_edit_leaves_its_comment_unresolved() {
+    let (mut h, id) = comment_harness();
+    let a = h.state_mut();
+    a.run("select.text", json!({"text": "Some"})).unwrap();
+    let other = a.run("review.newComment", json!({"text": "Other"})).unwrap()["id"].as_u64().unwrap() as u32;
+    let reply = a.run("review.reply", json!({"id": id, "text": "A reply"})).unwrap()["id"].as_u64().unwrap() as u32;
+    let part = a.session.doc.comments[&reply].part;
+    let story = a.session.doc.parts.remove(&part).expect("the reply's text");
+    crate::panes::put_comment_drafts(a, reply, "Refused", "");
+    for target in [json!({"id": id}), json!({"id": reply})] {
+        assert!(a.run("review.resolveComment", target).is_err(), "the refused edit stops the resolve");
+        assert!(!a.session.doc.comments[&id].resolved, "the thread stays unresolved");
+        assert_eq!(crate::panes::comment_draft(a, reply).as_deref(), Some("Refused"), "the draft is kept");
+    }
+    a.run("review.resolveComment", json!({"id": other})).unwrap();
+    assert!(a.session.doc.comments[&other].resolved, "another thread's refused draft doesn't stop it");
+    assert_eq!(crate::panes::comment_draft(a, reply).as_deref(), Some("Refused"));
+    a.session.doc.parts.insert(part, story);
+    a.run("review.resolveComment", json!({"id": id})).unwrap();
+    assert!(a.session.doc.comments[&id].resolved);
+    assert_eq!(comment_text(a, reply), "Refused", "once it can be written, the draft is written before the resolve");
+}
+
 /// #3268: clicking a balloon's Reply button, typing a reply and clicking away posts it as a
 /// reply comment under the original, not a draft that silently disappears.
 #[test]
