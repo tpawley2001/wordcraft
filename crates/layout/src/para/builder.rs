@@ -841,18 +841,8 @@ impl<'a> Builder<'a> {
                     .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten());
                 // What kerning added to a single-glyph text cluster's advance: its pair with the next
                 // glyph. An advance set from Word's own widths holds no kerning from the shaper.
-                let kern = if kerned_ltr
-                    && set_adv.is_none()
-                    && kind == ClKind::Text
-                    && g1 == g0 + 1
-                    && gi == gi0 + 1
-                    && let Some(g) = shaped.get(gi0)
-                {
-                    let gm = unscaled.get_or_insert_with(|| st.face.unscaled_metrics());
-                    pair_with_next(g, gm.advance(g.gid)) * k * hscale
-                } else {
-                    0.0
-                };
+                let single = kerned_ltr && set_adv.is_none() && kind == ClKind::Text && g1 == g0 + 1 && gi == gi0 + 1;
+                let kern = single_glyph_kern(shaped.get(gi0).filter(|_| single), &mut unscaled, &st.face).map_or(0.0, |pair| pair * k * hscale);
                 let adv = set_adv.unwrap_or(adv);
                 let adv = if kind == ClKind::Marker {
                     0.0
@@ -1730,6 +1720,16 @@ fn arabic_advance(chars: &[(usize, Option<f64>)], gs: usize, ge: usize, em: f32)
 /// ([`crate::display::missing_font_width`]).
 fn has_missing_widths(family: &str, bold: bool, italic: bool) -> bool {
     ('!'..='~').any(|c| crate::display::missing_font_width(family, bold, italic, c).is_some())
+}
+
+/// [`pair_with_next`] for the glyph of a single-glyph text cluster (None without one), with the
+/// face's unscaled metrics built on first use and kept for the rest of the shaped segment.
+fn single_glyph_kern<'f>(
+    g: Option<&wordcraft_fonts::ShapedGlyph>,
+    unscaled: &mut Option<wordcraft_fonts::UnscaledMetrics<'f>>,
+    face: &'f wordcraft_fonts::FontFace,
+) -> Option<f32> {
+    g.map(|g| pair_with_next(g, unscaled.get_or_insert_with(|| face.unscaled_metrics()).advance(g.gid)))
 }
 
 /// What kerning added to a glyph's advance (in font units) for its pair with the next glyph. An
