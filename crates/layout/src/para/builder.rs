@@ -793,20 +793,20 @@ impl<'a> Builder<'a> {
             // consonants) stay one cluster: the caret never stops inside them.
             let bounds: Vec<usize> = wordcraft_doc::cluster::cluster_starts(shape_text);
             let seg_c0 = self.clusters.len();
+            let kerned_ltr = rc.kerned() && !key.rtl;
+            let mut unscaled = None;
             let mut gi = 0usize;
             for (bi, &gs) in bounds.iter().enumerate() {
                 let ge = bounds.get(bi + 1).copied().unwrap_or(shape_text.len());
                 let g0 = self.glyphs.len() as u32;
+                let gi0 = gi;
                 let mut adv = 0.0f32;
-                // What kerning added to the last glyph's advance: its pair with the next glyph.
-                let mut kern: Option<f32> = None;
                 while let Some(g) = shaped.get(gi) {
                     if g.cluster >= ge {
                         break;
                     }
                     self.glyphs.push(Glyph { gid: g.gid, dx: adv + g.x_offset as f32 * k * hscale, dy: g.y_offset as f32 * k });
                     adv += g.x_advance as f32 * k * hscale;
-                    kern = (rc.kerned() && !key.rtl).then(|| pair_with_next(g, st.face.advance(g.gid)) * k * hscale);
                     gi += 1;
                 }
                 let s = shape_text.get(gs..ge).unwrap_or("");
@@ -839,8 +839,10 @@ impl<'a> Builder<'a> {
                     .or(hint_adv)
                     .or_else(|| arabic_advance(&arabic, gs, ge, st.size * hscale))
                     .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten());
-                // An advance set from Word's own widths holds no kerning from the shaper.
-                let kern = kern.filter(|_| set_adv.is_none() && kind == ClKind::Text && g1 == g0 + 1).unwrap_or(0.0);
+                // What kerning added to a single-glyph text cluster's advance: its pair with the next
+                // glyph. An advance set from Word's own widths holds no kerning from the shaper.
+                let single = kerned_ltr && set_adv.is_none() && kind == ClKind::Text && g1 == g0 + 1 && gi == gi0 + 1;
+                let kern = single_glyph_kern(shaped.get(gi0).filter(|_| single), &mut unscaled, &st.face).map_or(0.0, |pair| pair * k * hscale);
                 let adv = set_adv.unwrap_or(adv);
                 let adv = if kind == ClKind::Marker {
                     0.0
@@ -1718,6 +1720,16 @@ fn arabic_advance(chars: &[(usize, Option<f64>)], gs: usize, ge: usize, em: f32)
 /// ([`crate::display::missing_font_width`]).
 fn has_missing_widths(family: &str, bold: bool, italic: bool) -> bool {
     ('!'..='~').any(|c| crate::display::missing_font_width(family, bold, italic, c).is_some())
+}
+
+/// [`pair_with_next`] for the glyph of a single-glyph text cluster (None without one), with the
+/// face's unscaled metrics built on first use and kept for the rest of the shaped segment.
+fn single_glyph_kern<'f>(
+    g: Option<&wordcraft_fonts::ShapedGlyph>,
+    unscaled: &mut Option<wordcraft_fonts::UnscaledMetrics<'f>>,
+    face: &'f wordcraft_fonts::FontFace,
+) -> Option<f32> {
+    g.map(|g| pair_with_next(g, unscaled.get_or_insert_with(|| face.unscaled_metrics()).advance(g.gid)))
 }
 
 /// What kerning added to a glyph's advance (in font units) for its pair with the next glyph. An

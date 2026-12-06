@@ -238,9 +238,10 @@ fn kept_chain_moves(
 /// The rows of laid-out table `tl` from `first` that are kept with the next (`row_keeps_next`,
 /// the chain `place_table` resolves), whole: the row ending the chain and the chain's height. A
 /// chain cut short would look as if it fits on a page when the table flow can't keep it there.
-fn kept_chain(tl: &table::TableLayout, first: usize) -> (usize, f32) {
+/// `total` is the table's row count (`tl` may hold only the first of them, [`layout_ahead_kept`]).
+fn kept_chain(tl: &table::TableLayout, first: usize, total: usize) -> (usize, f32) {
     let rows = tl.rows.iter().enumerate().skip(first);
-    let kept = rows.take_while(|(ri, row)| ri + 1 < tl.rows.len() && row_keeps_next(row));
+    let kept = rows.take_while(|(ri, row)| ri + 1 < total && row_keeps_next(row));
     kept.fold((first, 0.0), |(_, height), (ri, row)| (ri + 1, height + row.height))
 }
 
@@ -269,7 +270,7 @@ pub(crate) fn kept_rows_room(
     }
     let first = t.rows.iter().take_while(|row| row.props.header).count();
     // Laid out ahead of the flow without consuming its state (as `footer_table_wraps`).
-    let tl = layout_ahead(ctx, doc_table, block, width, counters);
+    let tl = layout_ahead_kept(ctx, (doc_table, t), block, width, counters, first);
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
     // In Word 2007-2010 layout (compatibility modes 12 to 14) the header rows may stay alone at
     // the foot of a page (`place_table`), so a paragraph kept with the table keeps with them only,
@@ -277,7 +278,7 @@ pub(crate) fn kept_rows_room(
     if first > 0 && header_rows_may_stay_alone(ctx.doc) {
         return (height <= page_height + 0.01).then(|| height + tl.rows.get(first - 1).map_or(0.0, |r| r.edge));
     }
-    let (ri, chain) = kept_chain(&tl, first);
+    let (ri, chain) = kept_chain(&tl, first, t.rows.len());
     height += chain;
     if height > page_height + 0.01 {
         return None;
@@ -289,7 +290,51 @@ pub(crate) fn kept_rows_room(
 /// Table `doc_table` (body block `block`) laid out ahead of the flow without consuming its
 /// state (as `footer_table_wraps`): list and equation numbers, text-box budgets and fields stay
 /// where they were.
-fn layout_ahead(ctx: &mut Ctx, doc_table: &wordcraft_doc::Table, block: usize, width: f32, counters: &Counters) -> table::TableLayout {
+/// The first rows of table `doc_table` ([`layout_ahead`]) that a paragraph kept with it needs:
+/// its `first` repeated header rows, the rows kept with the next after them ([`kept_chain`]) and
+/// the row ending that chain, each laid out as in the whole table. A long table's other rows are
+/// left out: more rows are laid out only while the chain runs on to the last one laid out. `t` is
+/// the table's rows as shown ([`table::shown`]).
+fn layout_ahead_kept(
+    ctx: &mut Ctx,
+    (doc_table, t): (&wordcraft_doc::Table, &wordcraft_doc::Table),
+    block: usize,
+    width: f32,
+    counters: &Counters,
+    first: usize,
+) -> table::TableLayout {
+    let total = t.rows.len();
+    #[cfg(test)]
+    if tests::WHOLE_LOOK_AHEAD.get() {
+        return layout_ahead(ctx, doc_table, block, width, counters, total);
+    }
+    let mut want = first.saturating_add(1);
+    loop {
+        let count = prefix_rows(t, want);
+        let tl = layout_ahead(ctx, doc_table, block, width, counters, count);
+        if count >= total {
+            return tl;
+        }
+        let (ri, _) = kept_chain(&tl, first, total);
+        if ri < count {
+            return tl;
+        }
+        want = count.saturating_mul(2).max(ri + 1);
+    }
+}
+
+/// How many rows from the top of `t` hold its first `n` and every vertical merge running on
+/// from them, so that each of the `n` rows is laid out as in the whole table.
+fn prefix_rows(t: &wordcraft_doc::Table, n: usize) -> usize {
+    let mut n = n.min(t.rows.len());
+    while t.rows.get(n).is_some_and(|r| r.cells.iter().any(|c| c.props.vmerge == wordcraft_doc::props::VMerge::Continue)) {
+        n += 1;
+    }
+    n
+}
+
+/// `count` is how many rows from the top are laid out (see [`table::layout_table_prefix`]).
+fn layout_ahead(ctx: &mut Ctx, doc_table: &wordcraft_doc::Table, block: usize, width: f32, counters: &Counters, count: usize) -> table::TableLayout {
     let saved = (
         std::mem::replace(&mut ctx.counters, counters.clone()),
         std::mem::take(&mut ctx.boxes),
@@ -298,7 +343,8 @@ fn layout_ahead(ctx: &mut Ctx, doc_table: &wordcraft_doc::Table, block: usize, w
         ctx.grid,
         ctx.track_totals,
     );
-    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, (false, None)));
+    let tl =
+        again(ctx, ctx.eq_count, |ctx| table::layout_table_prefix(ctx, StoryRef::Body, doc_table, &[block as u32], width, (1, false, None), count));
     (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
     tl
 }
@@ -339,12 +385,12 @@ pub(crate) fn kept_table_can_start(
         return None;
     }
     let counters = ctx.counters.clone();
-    let tl = layout_ahead(ctx, doc_table, block, pb.col_w(), &counters);
+    let tl = layout_ahead_kept(ctx, (doc_table, t), block, pb.col_w(), &counters, first);
     let gap = t.props.space_before.filter(|s| s.is_finite() && *s > 0.0 && start > pb.top + 0.01).map_or(0.0, |s| s.min(MAX_TABLE_SPACE));
     let (x0, x1) = (pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
     let y = floats_clear_y(ctx, pb, start + gap, x0, x1, tl.rows.first().map_or(0.0, |r| r.height));
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
-    let (ri, chain) = kept_chain(&tl, first);
+    let (ri, chain) = kept_chain(&tl, first, t.rows.len());
     height += chain;
     let room = pb.bottom - y - height;
     let Some((row, laid)) = t.rows.get(ri).zip(tl.rows.get(ri)) else {
@@ -1166,3 +1212,155 @@ mod keep_next_table_chain_more;
 #[cfg(test)]
 #[path = "tests/kept_row_not_split_more.rs"]
 mod kept_row_not_split_more;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Document, Paragraph};
+    use std::cell::Cell;
+    use wordcraft_doc::Table;
+    use wordcraft_doc::props::{Border, BorderStyle, Borders, VAlign, VMerge};
+
+    thread_local! {
+        /// Lay the whole table out in the look aheads (`layout_ahead_kept`), as before #8684.
+        pub(super) static WHOLE_LOOK_AHEAD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// `f` with the look aheads laying out the whole table.
+    fn whole<T>(f: impl FnOnce() -> T) -> T {
+        WHOLE_LOOK_AHEAD.set(true);
+        let out = f();
+        WHOLE_LOOK_AHEAD.set(false);
+        out
+    }
+
+    fn make_long_table(rows: usize, headers: usize, fixed: bool) -> Table {
+        let mut t = Table::new(rows, 1, 468.0);
+        t.props.fixed = fixed;
+        let b = Some(Border { style: BorderStyle::Single, width: 1.0, color: None, space: 0.0 });
+        t.props.borders = Some(Borders { top: b, bottom: b, left: b, right: b, between: b, inside_v: b });
+        for (ri, row) in t.rows.iter_mut().enumerate() {
+            row.props.header = ri < headers;
+            let text = if ri < headers { format!("Header {ri}") } else { format!("Row {ri} {}", "word ".repeat(30)) };
+            row.cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(&text, Default::default()))];
+        }
+        t
+    }
+
+    fn doc_with(t: Table, compat: u32) -> Document {
+        let mut doc = Document::new();
+        doc.settings.compat_mode = compat;
+        doc.body = vec![wordcraft_doc::para_block(Paragraph::with_text("Heading", Default::default())), Arc::new(wordcraft_doc::Block::Table(t))];
+        doc
+    }
+
+    fn table_of(doc: &Document) -> &Table {
+        match doc.body.get(1).map(|b| &**b) {
+            Some(wordcraft_doc::Block::Table(t)) => t,
+            _ => panic!("no table"),
+        }
+    }
+
+    /// The room a paragraph kept with the table needs, and whether the table can start below a
+    /// paragraph ending 600 pt down the first page.
+    fn kept_needs(doc: &Document) -> (Option<f32>, Option<bool>) {
+        let t = table_of(doc);
+        let mut got = (None, None);
+        crate::pass::with_flow_page(doc, |ctx, pb| {
+            let counters = ctx.counters.clone();
+            got = (kept_rows_room(ctx, t, 1, 468.0, 648.0, &counters), kept_table_can_start(ctx, pb, t, 1, pb.top + 600.0, pb.top));
+        });
+        got
+    }
+
+    /// The look ahead for a paragraph kept with a table lays out only the rows it inspects
+    /// instead of every row of a long table (#8304), with the same room as the whole table's.
+    #[test]
+    fn kept_rows_room_lays_out_only_needed_rows_upstream() {
+        crate::test_fonts();
+        for fixed in [true, false] {
+            let doc = doc_with(make_long_table(200, 1, fixed), wordcraft_doc::COMPAT_MODE_CURRENT);
+            let t = table_of(&doc);
+            let (mut need, mut cached_paras) = (None, 0);
+            crate::pass::with_flow_page(&doc, |ctx, _| {
+                let counters = ctx.counters.clone();
+                need = kept_rows_room(ctx, t, 1, 468.0, 648.0, &counters);
+                cached_paras = ctx.cache.paras.len();
+            });
+            assert_eq!(cached_paras, 2, "fixed={fixed}: expected only header + first body row laid out, cached {cached_paras} paras");
+            // The row layouts this look ahead skips: the work counter sees none of them here
+            // (it counts only the walks over every row, which column widths still take).
+            let (mut full, mut full_paras) = (None, 0);
+            whole(|| {
+                crate::pass::with_flow_page(&doc, |ctx, _| {
+                    let counters = ctx.counters.clone();
+                    full = kept_rows_room(ctx, t, 1, 468.0, 648.0, &counters);
+                    full_paras = ctx.cache.paras.len();
+                })
+            });
+            assert!(need.is_some(), "fixed={fixed}");
+            assert_eq!(need, full, "fixed={fixed}");
+            assert!(cached_paras * 5 < full_paras, "fixed={fixed}: prefix look-ahead laid out {cached_paras} paras vs full {full_paras}");
+        }
+    }
+
+    /// The look ahead over the first rows matches the whole table's across header counts,
+    /// compatibility modes, vertical merges running past the first body row and chains of rows
+    /// kept with the next.
+    #[test]
+    fn kept_table_look_ahead_matches_full_layout_on_edge_cases_upstream() {
+        crate::test_fonts();
+        let keep = |t: &mut Table, rows: std::ops::Range<usize>| {
+            for ri in rows {
+                if let Some(wordcraft_doc::Block::Para(p)) = t.rows[ri].cells[0].blocks.first_mut().map(Arc::make_mut) {
+                    p.props.keep_next = Some(true);
+                }
+            }
+        };
+        let cases: Vec<(u32, Table)> = vec![
+            (wordcraft_doc::COMPAT_MODE_CURRENT, make_long_table(0, 0, true)),
+            (wordcraft_doc::COMPAT_MODE_CURRENT, make_long_table(2, 2, true)),
+            (wordcraft_doc::COMPAT_MODE_CURRENT, make_long_table(6, 0, false)),
+            (wordcraft_doc::COMPAT_MODE_CURRENT, make_long_table(6, 2, false)),
+            (wordcraft_doc::LEGACY_COMPAT_MODE, make_long_table(6, 2, true)),
+            (wordcraft_doc::LEGACY_COMPAT_MODE, make_long_table(6, 0, true)),
+            {
+                // Tall vertical merge starting in a header row and ending past the first body row.
+                let mut t = make_long_table(5, 1, true);
+                t.rows[0].cells[0].props.vmerge = VMerge::Restart;
+                t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(&"line\n".repeat(12), Default::default()))];
+                t.rows[1].cells[0].props.vmerge = VMerge::Continue;
+                t.rows[2].cells[0].props.vmerge = VMerge::Continue;
+                (wordcraft_doc::COMPAT_MODE_CURRENT, t)
+            },
+            {
+                // First body row starts a bottom-aligned vertical merge across later rows.
+                let mut t = make_long_table(5, 1, true);
+                t.rows[1].cells[0].props.vmerge = VMerge::Restart;
+                t.rows[1].cells[0].props.valign = Some(VAlign::Bottom);
+                t.rows[1].cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(&"word ".repeat(50), Default::default()))];
+                t.rows[2].cells[0].props.vmerge = VMerge::Continue;
+                t.rows[3].cells[0].props.vmerge = VMerge::Continue;
+                (wordcraft_doc::COMPAT_MODE_CURRENT, t)
+            },
+            {
+                // Rows kept with the next past the first rows laid out.
+                let mut t = make_long_table(40, 1, true);
+                keep(&mut t, 1..9);
+                (wordcraft_doc::COMPAT_MODE_CURRENT, t)
+            },
+            {
+                // Every row kept with the next: the chain runs to the table's last row.
+                let mut t = make_long_table(12, 0, true);
+                keep(&mut t, 0..12);
+                (wordcraft_doc::COMPAT_MODE_CURRENT, t)
+            },
+        ];
+        for (i, (compat, t)) in cases.into_iter().enumerate() {
+            let doc = doc_with(t, compat);
+            let got = kept_needs(&doc);
+            let want = whole(|| kept_needs(&doc));
+            assert_eq!(got, want, "case {i}");
+        }
+    }
+}

@@ -1698,12 +1698,41 @@ pub fn layout_table(
     depth: usize,
     (in_cell, before): (bool, Option<&str>),
 ) -> TableLayout {
+    layout_table_rows(ctx, story, t, path, avail, (depth, in_cell, before), usize::MAX)
+}
+
+/// [`layout_table`] with only the first `count` rows laid out (of the rows shown, see
+/// [`shown_rows`]): column widths, borders and spacing stay those of the whole table, for look
+/// aheads that need only a table's first rows. A vertical merge running on past the prefix
+/// is cut short there, so callers take enough rows that none does
+/// (`table_flow::prefix_rows`).
+pub(crate) fn layout_table_prefix(
+    ctx: &mut Ctx,
+    story: StoryRef,
+    t: &Table,
+    path: &[u32],
+    avail: f32,
+    (depth, in_cell, before): (usize, bool, Option<&str>),
+    count: usize,
+) -> TableLayout {
+    layout_table_rows(ctx, story, t, path, avail, (depth, in_cell, before), count)
+}
+
+fn layout_table_rows(
+    ctx: &mut Ctx,
+    story: StoryRef,
+    t: &Table,
+    path: &[u32],
+    avail: f32,
+    (depth, in_cell, before): (usize, bool, Option<&str>),
+    count: usize,
+) -> TableLayout {
     // In a text frame, the frame places the table: its cells' paragraphs run with their text.
     let outer = ctx.in_framed_table;
     ctx.in_framed_table = outer || text_frame(ctx, t).is_some();
     let layout = match shown_rows(ctx, t) {
-        Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, (depth, in_cell, before)),
-        None => layout_shown(ctx, story, t, &[], path, avail, (depth, in_cell, before)),
+        Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, (depth, in_cell, before, count)),
+        None => layout_shown(ctx, story, t, &[], path, avail, (depth, in_cell, before, count)),
     };
     ctx.in_framed_table = outer;
     layout
@@ -1721,7 +1750,7 @@ fn layout_shown(
     map: &[usize],
     path: &[u32],
     avail: f32,
-    (depth, in_cell, before): (usize, bool, Option<&str>),
+    (depth, in_cell, before, count): (usize, bool, Option<&str>, usize),
 ) -> TableLayout {
     let style = table_style(ctx, t);
     // Cell text formatting and looks per set of style parts, built once per table.
@@ -1729,17 +1758,19 @@ fn layout_shown(
     let mut looks: Vec<(Region, RegionLook)> = Vec::new();
     let TableFrame { ncols, colx, acc, total, margins_def, tborders, rtl, x } = table_frame(ctx, story, t, avail, depth, in_cell, style.as_ref());
     let nrows = t.rows.len();
+    // The rows laid out: all of them, or the first `count` (`layout_table_prefix`).
+    let laid = count.min(nrows);
     // First pass: lay out every cell's content.
 
-    let mut rows: Vec<Vec<CellBox>> = Vec::with_capacity(nrows);
-    let mut heights: Vec<f32> = Vec::with_capacity(nrows);
-    let mut bottoms: Vec<f32> = Vec::with_capacity(nrows);
-    let mut edges: Vec<f32> = Vec::with_capacity(nrows);
-    let mut floors: Vec<f32> = Vec::with_capacity(nrows);
-    let mut gaps: Vec<(f32, f32)> = Vec::with_capacity(nrows);
-    let mut spaced_rows: Vec<bool> = Vec::with_capacity(nrows);
+    let mut rows: Vec<Vec<CellBox>> = Vec::with_capacity(laid);
+    let mut heights: Vec<f32> = Vec::with_capacity(laid);
+    let mut bottoms: Vec<f32> = Vec::with_capacity(laid);
+    let mut edges: Vec<f32> = Vec::with_capacity(laid);
+    let mut floors: Vec<f32> = Vec::with_capacity(laid);
+    let mut gaps: Vec<(f32, f32)> = Vec::with_capacity(laid);
+    let mut spaced_rows: Vec<bool> = Vec::with_capacity(laid);
     let bands = bands_of(t, style.as_ref());
-    for (ri, row) in t.rows.iter().enumerate() {
+    for (ri, row) in t.rows.iter().take(laid).enumerate() {
         let margins_def = row_margins(row, margins_def);
         // Spacing between cells: each cell is its own box, 2x the spacing from its neighbours and
         // the table's edge; the table's top border stands above the first row's gap and its
@@ -2237,6 +2268,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
     let cont: Vec<Vec<usize>> = t
         .rows
         .iter()
+        .take((rows.len() + 1).min(t.rows.len()))
         .map(|r| {
             let mut gx = r.first_grid();
             r.cells
