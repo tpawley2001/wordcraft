@@ -386,8 +386,6 @@ pub(crate) fn place_sub_document(ctx: &mut Ctx, pb: &mut PageBuilder, s: &wordcr
     }
 }
 
-/// A paragraph closing a section before a next page, odd page or even page break, with nothing in
-/// it but bookmarks.
 /// Whether the current page holds the lines of a body paragraph in a text frame anchored down to
 /// the text (`w:vAnchor="text"` or absent, ECMA-376 §17.3.1.11). Margin-anchored frames are left
 /// as they were (not measured).
@@ -407,6 +405,8 @@ fn text_frame_on_page(doc: &Document, pb: &PageBuilder) -> bool {
     })
 }
 
+/// A paragraph closing a section before a next page, odd page or even page break, with nothing in
+/// it but bookmarks.
 fn bare_section_mark(pb: &PageBuilder, p: &Paragraph) -> bool {
     p.section.is_some() && pb.next_breaks_page && !pb.web && only_bookmarks(p)
 }
