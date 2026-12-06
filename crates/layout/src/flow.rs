@@ -266,8 +266,11 @@ fn place_framed_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: 
         let (_, across) = frame_stack(doc.settings.sum_paragraph_spacing, measure(ctx, len).iter());
         (len, fr.w.unwrap_or(across).clamp(1.0, 1584.0))
     } else {
+        // A frame with no width holding two or more paragraphs (empty ones count) is as wide as
+        // the column, as in Word; a frame of one paragraph is as wide as its text.
         let fw = match fr.w {
             Some(w) => w.clamp(1.0, 1584.0),
+            None if (first..=last).filter_map(same).nth(1).is_some() => col_w.clamp(1.0, 1584.0),
             None => natural(ctx),
         };
         (fw, 0.0)
