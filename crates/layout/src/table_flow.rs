@@ -528,13 +528,23 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 })
                 .collect();
             if starts_page {
+                // A continuation shorter than its row (the rest of a split row) ends its
+                // shading and picture with the row; tiles wholly below the new bottom go and
+                // those crossing it keep their geometry.
                 for it in &edges.top {
                     let mut it = it.clone();
-                    if let Placed::Fill { rect, .. } = &mut it {
-                        rect.h = (rect.h - shorter).max(0.0);
-                        fills.push(it);
-                    } else {
-                        rules.push(it);
+                    match &mut it {
+                        Placed::Fill { rect, .. } => {
+                            rect.h = (rect.h - shorter).max(0.0);
+                            fills.push(it);
+                        }
+                        Placed::Clip { rect, items, .. } => {
+                            rect.h = (rect.h - shorter).max(0.0);
+                            let clip = *rect;
+                            items.retain(|item| !matches!(item, Placed::Image { rect: image, .. } if !clip.intersects(image)));
+                            fills.push(it);
+                        }
+                        _ => rules.push(it),
                     }
                 }
             }
@@ -547,7 +557,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         if starts_page {
             page_from.set(Some(pg.items.len()));
         }
-        // The continuing fill goes under the row's items (their borders), its top rules over them.
+        // Continuing shading and pictures go under the row's items (their text and borders),
+        // the merge's top rules over them.
         let mut start = pg.items.len();
         for (k, it) in fills.iter().chain(&row.items).chain(&rules).enumerate() {
             if k == fills.len() {
