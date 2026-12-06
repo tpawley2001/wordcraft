@@ -529,8 +529,10 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 .collect();
             if starts_page {
                 // A continuation shorter than its row (the rest of a split row) ends its
-                // shading and picture with the row; tiles wholly below the new bottom go and
-                // those crossing it keep their geometry.
+                // shading and picture with the row. A single image covering the whole clip is a
+                // stretched picture (or the too-many-tiles fallback) and is refit to the shorter
+                // clip (#9457); tiles wholly below the new bottom go and those crossing it keep
+                // their geometry.
                 for it in &edges.top {
                     let mut it = it.clone();
                     match &mut it {
@@ -539,9 +541,16 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                             fills.push(it);
                         }
                         Placed::Clip { rect, items, .. } => {
+                            let orig = *rect;
                             rect.h = (rect.h - shorter).max(0.0);
                             let clip = *rect;
-                            items.retain(|item| !matches!(item, Placed::Image { rect: image, .. } if !clip.intersects(image)));
+                            if let [Placed::Image { rect: image, .. }] = items.as_mut_slice()
+                                && *image == orig
+                            {
+                                *image = clip;
+                            } else {
+                                items.retain(|item| !matches!(item, Placed::Image { rect: image, .. } if !clip.intersects(image)));
+                            }
                             fills.push(it);
                         }
                         _ => rules.push(it),
