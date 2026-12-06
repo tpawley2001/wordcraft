@@ -1,5 +1,5 @@
 use super::export::Fit;
-use super::glyphs::{baseline, cluster_ends, glyph_id, glyph_outlines, left_to_right, split_clusters, visual_order};
+use super::glyphs::{baseline, cluster_ends, glyph_id, glyph_outlines, left_to_right, split_clusters_with_actual, visual_order};
 use super::options::{PdfA, PdfError, PdfOptions};
 use super::paint::{
     append_path, fill, grown, inner_shadow, norm, ok, paint_fill, pdf_line_cap, rect_path, shape_bevel, shape_effects, shape_path, shape_reflection,
@@ -384,7 +384,12 @@ impl Exporter<'_> {
             Draw::Glyphs { lang: Some(l), .. } if self.doc.styles.default_chr.lang.as_deref() != Some(&**l) => Some(&**l),
             _ => None,
         };
-        self.para_span(s, idx, lang, |me, s| me.draw(s, d));
+        match d {
+            // Glyphs tag themselves, so a cluster split for the text layer can carry its own
+            // `/ActualText` (see `glyphs`).
+            Draw::Glyphs { .. } => self.draw_glyphs_item(s, d, Some((idx, lang))),
+            _ => self.para_span(s, idx, lang, |me, s| me.draw(s, d)),
+        }
     }
 
     /// Run `f` inside a marked-content section for `role`.
