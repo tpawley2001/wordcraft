@@ -200,10 +200,12 @@ pub(super) fn has_any_picture(s: &Session) -> Option<&'static str> {
 }
 
 /// Whether the Picture Format commands that format every selected picture have a target: the
-/// main selected object is a picture, or objects were added to the selection and one of them is
-/// a picture, even when a shape was clicked first (#9158).
+/// main selected object is a picture, or a picture is among the same targets those commands
+/// format, in a text range or among objects added to the selection, even when a shape comes
+/// first (#9158, #9422).
 pub fn has_picture_format_target(s: &Session) -> bool {
-    matches!(selected(s), Some((_, InlineObject::Image { .. }))) || (!s.also_selected.is_empty() && !picture_targets(s).is_empty())
+    matches!(selected(s), Some((_, InlineObject::Image { .. })))
+        || ((!s.sel.is_collapsed() || !s.also_selected.is_empty()) && !picture_targets(s).is_empty())
 }
 
 /// Runs a one-picture command on each selected picture in turn (several selected with Shift or

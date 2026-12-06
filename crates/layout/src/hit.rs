@@ -1012,6 +1012,7 @@ impl DocLayout {
         };
         let lines = flow_on(c.page);
         let here = lines.iter().position(|(path, para, li)| *path == &pos.path && *li == para.line_of(pos.off))?;
+        let here_li = lines.get(here)?.2;
         let gx = match goal {
             Some(g) => g,
             None => {
@@ -1030,9 +1031,17 @@ impl DocLayout {
                 // float, say, has none.
                 let mut pages: Box<dyn Iterator<Item = usize>> =
                     if next { Box::new(c.page + 1..self.pages.len()) } else { Box::new((0..c.page).rev()) };
+                // A repeated table heading lays out the same paths and line indexes again on
+                // the adjacent page: take a line past the caret's in reading order (another line
+                // of its own paragraph counts), not that heading's first or last column again.
+                let current = (&pos.path, here_li);
                 pages.find_map(|p| {
                     let other = flow_on(p);
-                    if next { other.first().copied() } else { other.last().copied() }
+                    if next {
+                        other.iter().find(|(path, _, li)| (*path, *li) > current).copied()
+                    } else {
+                        other.iter().rfind(|(path, _, li)| (*path, *li) < current).copied()
+                    }
                 })?
             }
         };
