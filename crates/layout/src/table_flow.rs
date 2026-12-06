@@ -496,9 +496,13 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     // Where the items of this table's rows on the page and column start; none before one is placed.
     let page_from = std::cell::Cell::new(None::<usize>);
     let pending_end: std::cell::RefCell<Vec<Placed>> = std::cell::RefCell::new(Vec::new());
-    // Places `row` (a part of body row `body`, or a repeated header row for `None`) and returns
-    // where its items start in the page's items.
-    let place = |pb: &mut PageBuilder, row: &table::RowLayout, body: Option<usize>| -> usize {
+    // The page `(x, w)` of the merges going on past the last body row placed: only their areas
+    // end with the page or column (#9191).
+    let pending_spans: std::cell::RefCell<Vec<(f32, f32)>> = std::cell::RefCell::new(Vec::new());
+    // Places `row` (a part of body row `body`, or a repeated header row for `None`; `goes_on`
+    // when the rest of the row goes on to the next page or column) and returns where its items
+    // start in the page's items.
+    let place = |pb: &mut PageBuilder, row: &table::RowLayout, body: Option<usize>, goes_on: bool| -> usize {
         let (x, y) = (pb.col_x() + tl.x, pb.y);
         let limit = pb.bottom.max(y + row.height);
         let edges = body.and_then(|ri| tl.merge_edges.get(ri));
@@ -510,6 +514,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         let mut rules = Vec::new();
         if let Some(edges) = edges {
             last_page.set((pb.number, pb.col));
+            // A merge ending in a row that splits goes on past the part left here too.
+            let ends = edges.ends.iter().filter(|_| goes_on);
+            *pending_spans.borrow_mut() = edges.spans.iter().chain(ends).map(|&(sx, sw)| (x + sx, sw)).collect();
             *pending_end.borrow_mut() = edges
                 .end
                 .iter()
@@ -547,10 +554,17 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 start = pg.items.len();
             }
             let mut it = it.clone();
+            // Only a merge's area goes on past the row (other clips, such as a floating canvas,
+            // keep their size), #9191; a header row's are all cut as before.
+            let merged = match &it {
+                Placed::Fill { rect, .. } | Placed::Clip { rect, .. } | Placed::Cell { rect, .. } => edges.is_none_or(|e| e.runs_on(rect, goes_on)),
+                _ => false,
+            };
             it.translate(x, y);
             // A merged cell spans rows that may land on later pages: its area ends at this
             // page's bottom (the continuation rows draw their own part), #8872.
-            if let Placed::Fill { rect, .. } | Placed::Clip { rect, .. } | Placed::Cell { rect, .. } = &mut it
+            if merged
+                && let Placed::Fill { rect, .. } | Placed::Clip { rect, .. } | Placed::Cell { rect, .. } = &mut it
                 && rect.bottom() > limit
             {
                 rect.h = (limit - rect.y).max(0.0);
@@ -564,14 +578,16 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     // The page or column ends here: close the merges running on to the next one, #8872.
     let close_merges = |pb: &mut PageBuilder| {
         let end = std::mem::take(&mut *pending_end.borrow_mut());
+        let spans = std::mem::take(&mut *pending_spans.borrow_mut());
         let bottom = pb.y;
         let from = page_from.take();
         if let Some(pg) = pb.page()
             && let Some(from) = from
         {
-            // The merged cells' areas end with the last row on the page.
+            // The areas of the merges going on end with the last row on the page (#9191).
             for it in pg.items.iter_mut().skip(from) {
                 if let Placed::Fill { rect, .. } | Placed::Clip { rect, .. } | Placed::Cell { rect, .. } = it
+                    && spans.iter().any(|&(sx, sw)| (rect.x - sx).abs() < 0.01 && (rect.w - sw).abs() < 0.01)
                     && rect.y < bottom
                     && rect.bottom() > bottom
                 {
@@ -747,7 +763,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             match split {
                 Some((mut a, b)) => {
                     table::lay_turned_in_part(ctx, &mut a);
-                    place(pb, &a, Some(ri));
+                    place(pb, &a, Some(ri), true);
                     table_notes(ctx, pb, &a.items);
                     rest = Some(b);
                 }
@@ -781,7 +797,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
                 for h in header_rows.iter().filter_map(|hr| tl.rows.get(*hr)) {
                     below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
-                    place(pb, h, None);
+                    place(pb, h, None, false);
                     under_headers = true;
                 }
             }
@@ -794,7 +810,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         prev_split = rest.is_some();
         let last = rest.as_ref().or(opened.as_ref()).unwrap_or(row);
         let top = pb.y;
-        let base = place(pb, last, Some(ri));
+        let base = place(pb, last, Some(ri), false);
         if rest.is_none() {
             merges.extend((0..row.merges.len()).map(|merge| PendingMerge { base, row: ri, merge, top }));
         }
