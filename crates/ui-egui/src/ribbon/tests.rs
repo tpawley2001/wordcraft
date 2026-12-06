@@ -978,6 +978,38 @@ fn resolve_tab_falls_back_when_contextual_tab_expires() {
     assert_eq!(resolve_tab("Home", &["Home"]), "Home");
 }
 
+/// #9422: an ordinary text range holding a shape and then a picture shows Picture Format, with
+/// Picture Border on and the one-picture commands (Change Picture, Crop) left out.
+#[test]
+fn picture_format_offers_border_for_a_shape_first_text_range() {
+    use egui_kittest::kittest::{By, NodeT, Queryable};
+    use wordcraft_doc::Pos;
+
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Lead ")), crate::Services::default());
+    app.run("caret.docEnd", json!({})).unwrap();
+    app.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+    app.run("caret.docEnd", json!({})).unwrap();
+    app.run("insert.picture", json!({"data": png_data()})).unwrap();
+    app.run("caret.docEnd", json!({})).unwrap();
+    app.run("text.insert", json!({"text": " tail"})).unwrap();
+    let focus = app.session.doc.end_of(wordcraft_doc::StoryRef::Body);
+    app.run("select.range", json!({"anchor": Pos::body(0, 0), "focus": focus})).unwrap();
+
+    assert!(app.session.also_selected.is_empty());
+    let tabs = contextual_tabs(&app.session);
+    assert!(tabs.contains(&"Picture Format") && tabs.contains(&"Shape Format"), "{tabs:?}");
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(2000.0, 700.0))
+        .build_ui_state(|ui, app: &mut crate::WordApp| super::picture::picture_format(app, ui), app);
+    h.run();
+    assert!(!h.get(By::new().label("Picture border")).accesskit_node().is_disabled());
+    assert!(h.query(By::new().label_contains("Change")).is_none());
+    assert!(h.query(By::new().label_contains("Crop")).is_none());
+    h.get(By::new().label("Picture border")).click();
+    h.run_steps(2);
+    assert!(h.query(By::new().label_contains("Thin")).is_some(), "the Picture Border menu can be opened");
+}
+
 /// #2573, #1901: Picture Format › Size's width shows the interface unit and takes a size typed
 /// in pixels. It applies once typed (Enter), not while typing, keeping the picture's proportions, as one
 /// undo step.
