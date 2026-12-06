@@ -304,21 +304,29 @@ pub(crate) fn border_styles_gallery(ui: &mut Ui, app: &mut WordApp) {
     }
 }
 
-/// Table Layout › Cell Size: the caret cell's row height and column width, in inches. They show
-/// the size on the page (a row without a set height shows the height its text gives it) and
-/// editing runs `table.rowHeight` / `table.columnWidth`; dragging one is a single Undo.
+/// The row height and column width a Cell Size box accepts, in points (0.02 to 22 inches).
+const CELL_SIZE_RANGE: std::ops::RangeInclusive<f32> = 1.44..=1584.0;
+
+/// Table Layout › Cell Size: the caret cell's row height and column width, in the measurement unit. The height
+/// shows the size on the page (a row without a set height shows the height its text gives it);
+/// the width shows the grid column `table.columnWidth` edits, the cell's starting one (#9321).
+/// Editing runs `table.rowHeight` / `table.columnWidth`; dragging one is a single Undo, and a
+/// typed number is applied when it is committed (Enter or leaving the box), not per keystroke.
 fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
     let story = app.session.sel.focus.story;
     let Some((tp, r, c)) = app.session.sel.focus.path.cell() else { return };
     let Some(t) = app.session.doc.table(story, &tp) else { return };
     let row = t.rows.get(r).map(|x| x.props.clone()).unwrap_or_default();
     let stored_w = t.grid.get(t.grid_col(r, c)).copied();
-    let laid = app.session.layout().pages.iter().flat_map(|pg| pg.items.iter()).find_map(|it| match it {
-        wordcraft_layout::Placed::Cell { rect, table, row, cell, story: st, .. } if *table == tp && *row == r && *cell == c && *st == story => {
-            Some(*rect)
-        }
-        _ => None,
-    });
+    let laid = || {
+        app.session.layout().pages.iter().flat_map(|pg| pg.items.iter()).find_map(|it| match it {
+            wordcraft_layout::Placed::Cell { rect, table, row, cell, story: st, .. } if *table == tp && *row == r && *cell == c && *st == story => {
+                Some(rect.w)
+            }
+            _ => None,
+        })
+    };
+    let w0 = stored_w.or_else(laid).unwrap_or(0.0);
     // The row's own height: a vertically merged cell's box spans several rows, so take the
     // shortest box in this row.
     let row_h = app
@@ -335,18 +343,25 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
     let unit = crate::options::unit();
     let k = unit.pt_per_unit();
     let h0 = row.height.or(row_h).unwrap_or(0.0);
-    let w0 = laid.map(|x| x.w).or(stored_w).unwrap_or(0.0);
     let exact = row.height_rule == wordcraft_doc::props::HeightRule::Exact;
     // The edited value in points, and whether it continues a drag (joins the previous Undo step).
     let boxed = |ui: &mut Ui, label: &str, pt: f32| -> Option<(f32, bool)> {
         let mut out = None;
         crate::widgets::row(ui, |ui| {
-            ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
+            let name = ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
             let mut v = pt / k;
-            let r = ui.add_sized(
-                vec2(72.0, 18.0),
-                egui::DragValue::new(&mut v).speed(0.01).range(0.02..=22.0).clamp_existing_to_range(false).measure(unit).max_decimals(2),
-            );
+            let r = ui
+                .add_sized(
+                    vec2(72.0, 18.0),
+                    egui::DragValue::new(&mut v)
+                        .speed(0.01)
+                        .range(CELL_SIZE_RANGE.start() / k..=CELL_SIZE_RANGE.end() / k)
+                        .clamp_existing_to_range(false)
+                        .measure(unit)
+                        .max_decimals(2)
+                        .update_while_editing(false),
+                )
+                .labelled_by(name.id);
             if r.changed() {
                 out = Some((v * k, r.dragged() && !r.drag_started()));
             }

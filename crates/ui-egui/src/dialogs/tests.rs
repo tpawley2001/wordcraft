@@ -1883,6 +1883,68 @@ fn page_setup_ok(h: &mut egui_kittest::Harness<'_, WordApp>, (w, ht): (f32, f32)
     h.run_steps(3);
 }
 
+/// Open Page Setup in `h`, let `edit` change its orientation and margins (in the dialog's
+/// unit: top, bottom, left, right) and press OK.
+fn page_setup_edit(h: &mut egui_kittest::Harness<'_, WordApp>, edit: impl FnOnce(&mut bool, &mut [f32; 4])) {
+    use egui_kittest::kittest::Queryable;
+    h.state_mut().run("ui.dialog", json!({"name": "pageSetup"})).unwrap();
+    h.run_steps(2);
+    if let Some(Dialog::PageSetup { landscape, top, bottom, left, right, .. }) = h.state_mut().dialog.as_mut() {
+        let mut m = [*top, *bottom, *left, *right];
+        edit(landscape, &mut m);
+        [*top, *bottom, *left, *right] = m;
+    }
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+}
+
+/// #7108: an exact (negative) top or bottom margin Page Setup's OK didn't change stays exact
+/// when another side changes, as with the ruler and `layout.margins`; one changed in the
+/// dialog takes the value shown.
+#[test]
+fn page_setup_keeps_an_exact_margin_it_didnt_change() {
+    let mut h = app_harness(app_with("Page"));
+    h.run_steps(2);
+    let sect = |h: &egui_kittest::Harness<'_, WordApp>| wordcraft_engine::cmd::page::sect(&h.state().session);
+    let ppu = crate::options::unit().pt_per_unit();
+    {
+        let x = &mut h.state_mut().session.doc.last_section;
+        (x.margin_top, x.margin_bottom) = (-60.0, -40.0);
+    }
+    page_setup_edit(&mut h, |_, m| m[2] = 80.0 / ppu);
+    assert!(h.state().dialog.is_none());
+    let x = sect(&h);
+    assert_eq!((x.margin_top, x.margin_bottom, x.margin_left.round()), (-60.0, -40.0, 80.0), "the exact margins kept");
+    page_setup_edit(&mut h, |_, m| m[0] = 50.0 / ppu);
+    let x = sect(&h);
+    assert_eq!((x.margin_top.round(), x.margin_bottom, x.margin_left.round()), (50.0, -40.0, 80.0), "the changed one set, the other kept");
+}
+
+/// #9330: turning the page in Page Setup sets the exact margins at their sizes on the sides
+/// they turn to.
+#[test]
+fn page_setup_turning_page_keeps_exact_margin_size_on_new_side() {
+    let mut h = app_harness(app_with("Page"));
+    h.run_steps(2);
+    let sect = |h: &egui_kittest::Harness<'_, WordApp>| wordcraft_engine::cmd::page::sect(&h.state().session);
+    {
+        let x = &mut h.state_mut().session.doc.last_section;
+        (x.margin_top, x.margin_bottom, x.margin_left, x.margin_right) = (-60.0, -40.0, 72.0, 54.0);
+    }
+    // Turning portrait -> landscape in the dialog rotates the shown margins (top -> right, bottom -> left).
+    page_setup_edit(&mut h, |landscape, m| {
+        *landscape = true;
+        let [t, b, l, r] = *m;
+        *m = [l, r, b, t];
+    });
+    assert!(h.state().dialog.is_none());
+    let x = sect(&h);
+    assert!(x.landscape);
+    let m = (x.margin_top, x.margin_bottom, x.margin_left, x.margin_right);
+    assert_eq!((m.0.round(), m.1.round(), m.2.round(), m.3.round()), (72.0, 54.0, 40.0, 60.0));
+}
+
 /// #1433: one OK in Page Setup is one undo step, whichever order its commands run in (the
 /// size first; the margins first; margins of 0 in between), and Undo restores the section.
 #[test]
