@@ -349,7 +349,10 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
         let mut out = None;
         crate::widgets::row(ui, |ui| {
             let name = ui.add_sized(vec2(48.0, 18.0), egui::Label::new(egui::RichText::new(tl!(label)).small()));
-            let mut v = pt / k;
+            let shown = pt / k;
+            let mut v = shown;
+            // Typing stays in the box until it is committed (Enter or focus leaves); a scrub updates the table
+            // during the drag. The range is 0.02 to 22 inches in the current unit.
             let r = ui
                 .add_sized(
                     vec2(72.0, 18.0),
@@ -362,7 +365,10 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
                         .update_while_editing(false),
                 )
                 .labelled_by(name.id);
-            if r.changed() {
+            // Esc discards the draft, and a commit that keeps the shown (two-decimal) number changes nothing, so an
+            // automatic row stays automatic.
+            let cancelled = super::common::esc_cancelled(ui, &r, r.id.with("cellSize"));
+            if r.changed() && !cancelled && (r.dragged() || (v - shown).abs() >= 0.005) {
                 out = Some((v * k, r.dragged() && !r.drag_started()));
             }
         });

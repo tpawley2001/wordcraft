@@ -700,7 +700,7 @@ fn preview(app: &mut WordApp, ui: &mut Ui, shown: &Previewed) {
         let resp = ui.interact(r, ui.scope_id().with("print_preview_page"), Sense::hover());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &label));
         ui.painter().rect_filled(r.translate(vec2(2.0, 3.0)), 0.0, t.page_shadow);
-        ui.painter().rect(r, 0.0, egui::Color32::WHITE, Stroke::new(1.0, t.border_strong), egui::StrokeKind::Inside);
+        ui.painter().rect_filled(r, 0.0, egui::Color32::WHITE);
         for (cache_slot, slot) in sheet.slots.iter().enumerate() {
             let Some(pg) = lay.pages.get(slot.page) else { continue };
             let k = (slot.width / pg.w).min(slot.height / pg.h);
@@ -710,6 +710,7 @@ fn preview(app: &mut WordApp, ui: &mut Ui, shown: &Previewed) {
                 ui.painter().image(tex.id(), on_sheet, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
             }
         }
+        ui.painter().add(sheet_edge(r, Stroke::new(1.0, t.border_strong)));
     });
     let rtl = crate::rtl::flows(ui);
     ui.horizontal(|ui| {
@@ -761,6 +762,12 @@ fn preview(app: &mut WordApp, ui: &mut Ui, shown: &Previewed) {
             }
         });
     });
+}
+
+/// The sheet's edge in the preview (#9189): drawn around the sheet, after its pages, so it never covers a printed
+/// pixel and the pages never hide it.
+fn sheet_edge(sheet: Rect, stroke: Stroke) -> egui::epaint::RectShape {
+    egui::epaint::RectShape::stroke(sheet, 0.0, stroke, egui::StrokeKind::Outside)
 }
 
 /// The export "format" of a Word 2003 XML Document: an `.xml` file saved with `format: "wordml2003"`.
@@ -838,6 +845,23 @@ pub fn export_formats(app: &mut WordApp, ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    /// #9189 (from storytold/wordcraft f4431d6b63): the sheet edge lies outside the printed content, never over it.
+    #[test]
+    fn sheet_edge_sits_outside_printed_content() {
+        let sheet = Rect::from_min_size(pos2(10.0, 20.0), vec2(200.0, 300.0));
+        let edge = super::sheet_edge(sheet, Stroke::new(1.0, egui::Color32::GRAY));
+        let mut mesh = egui::Mesh::default();
+        egui::epaint::Tessellator::new(1.0, egui::epaint::TessellationOptions { feathering: false, ..Default::default() }, [1, 1], vec![])
+            .tessellate_rect(&edge, &mut mesh);
+        assert!(!mesh.vertices.is_empty(), "the edge is drawn");
+        for v in &mesh.vertices {
+            let inside =
+                v.pos.x > sheet.left() + 0.01 && v.pos.x < sheet.right() - 0.01 && v.pos.y > sheet.top() + 0.01 && v.pos.y < sheet.bottom() - 0.01;
+            assert!(!inside, "edge vertex {:?} lies on the printed content {sheet:?}", v.pos);
+        }
+        assert!(edge.visual_bounding_rect().contains_rect(sheet), "the edge goes all round the sheet");
+    }
+
     use super::*;
     use crate::Services;
     use wordcraft_engine::Session;

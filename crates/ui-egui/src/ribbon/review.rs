@@ -114,14 +114,14 @@ fn review_groups(app: &mut WordApp, ui: &mut Ui) {
         let m = &app.session.prefs.markup;
         let some_hidden = !(m.insertions_deletions && m.formatting);
         crate::widgets::big_split(ui, app, "accept", "Accept", next("review.accept", "Accept and Move to Next", "Accept"), |ui, app| {
-            mi(ui, app, "Accept and Move to Next", "review.accept", json!({"next": true}));
+            mi(ui, app, "Accept and Move to Next", "review.acceptAndNext", json!({}));
             mi(ui, app, "Accept This Change", "review.accept", json!({}));
             ui.add_enabled_ui(some_hidden, |ui| mi(ui, app, "Accept All Changes Shown", "review.acceptAll", json!({"shown": true})));
             mi(ui, app, "Accept All Changes", "review.acceptAll", json!({}));
             mi(ui, app, "Accept All Changes and Stop Tracking", "review.acceptAll", json!({"stopTracking": true}));
         });
         crate::widgets::big_split(ui, app, "reject", "Reject", next("review.reject", "Reject and Move to Next", "Reject"), |ui, app| {
-            mi(ui, app, "Reject and Move to Next", "review.reject", json!({"next": true}));
+            mi(ui, app, "Reject and Move to Next", "review.rejectAndNext", json!({}));
             mi(ui, app, "Reject Change", "review.reject", json!({}));
             ui.add_enabled_ui(some_hidden, |ui| mi(ui, app, "Reject All Changes Shown", "review.rejectAll", json!({"shown": true})));
             mi(ui, app, "Reject All Changes", "review.rejectAll", json!({}));
