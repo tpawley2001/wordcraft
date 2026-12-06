@@ -189,3 +189,22 @@ fn comments_pane_cached_cards_keep_buttons_live() {
     h.run_steps(2);
     assert!(h.state().session.doc.comments.is_empty());
 }
+
+/// #8951: a resolved thread's cards offer Reopen and no Reply (a reply would split its state);
+/// reopening brings Reply back on every card of the thread.
+#[test]
+fn a_resolved_threads_cards_offer_reopen_not_reply() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = app();
+    app.run("review.reply", json!({"id": 0, "text": "A reply"})).unwrap();
+    let replies = |texts: &[String]| texts.iter().filter(|t| t.as_str() == "Reply").count();
+    let open = paint(&ctx, &mut app);
+    assert_eq!(replies(&open), 2, "each open card offers Reply: {open:?}");
+    app.run("review.resolveComment", json!({"id": 0})).unwrap();
+    let resolved = paint(&ctx, &mut app);
+    assert_eq!(replies(&resolved), 0, "a resolved thread offers no Reply: {resolved:?}");
+    assert!(resolved.iter().any(|t| t == "Reopen"));
+    app.run("review.resolveComment", json!({"id": 0})).unwrap();
+    assert_eq!(replies(&paint(&ctx, &mut app)), 2);
+}

@@ -22,7 +22,7 @@ pub use changes::{
     tracking_json,
 };
 use changes::{list_changes, nav_change, resolve_all_then, resolve_sel_then, tracking_options};
-pub use comments::{comment_at_caret, comment_list, comment_range_at_caret};
+pub use comments::{comment_at_caret, comment_list, comment_range_at_caret, thread_root_id};
 use comments::{comments_change, delete_comment, edit_comment, list_comments, nav_comment, new_comment, reply, resolve_comment};
 use proofing::{all_issues, issue_at, next_issue, suggestions, thesaurus, word_count};
 use readability::readability;

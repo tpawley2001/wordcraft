@@ -102,6 +102,9 @@ pub(super) fn reply(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("no such comment".into()));
     }
     let text = p::req_str(v, "text")?;
+    // A reply joins its thread's state, its root's (#8951): a reply to a resolved thread
+    // doesn't leave the thread half open.
+    let resolved = s.doc.comments.get(&thread_root_id(s, parent)).is_some_and(|c| c.resolved);
     let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(text, Default::default()))])?;
     let id = comment_id(s)?;
     let initials = s.user_initials();
@@ -114,7 +117,7 @@ pub(super) fn reply(s: &mut Session, v: &Value) -> CmdResult {
             date: now.clone(),
             date_utc: Some(now),
             parent: Some(parent),
-            resolved: false,
+            resolved,
             part,
             ..Default::default()
         },
@@ -231,13 +234,9 @@ fn threads_of(s: &Session, roots: impl IntoIterator<Item = u32>) -> Vec<u32> {
     ids
 }
 
-/// Resolve or reopen the whole discussion, even when the target is a reply. A toggle uses
-/// the target's state, matching its Resolve/Reopen button even in a mixed-state file.
-pub(super) fn resolve_comment(s: &mut Session, v: &Value) -> CmdResult {
-    validate_comment_id(v)?;
-    let id = p::u64(v, "id").map(|x| x as u32).or_else(|| comment_at_caret(s)).ok_or_else(|| CmdError::Params("`id` required".into()))?;
-    let c = s.doc.comments.get(&id).ok_or_else(|| CmdError::Params("no such comment".into()))?;
-    let resolved = p::toggle(v, c.resolved)?;
+/// The first comment of `id`'s thread: its parent's parent and so on while the parent exists. A
+/// parent cycle from a hostile file ends the walk.
+pub fn thread_root_id(s: &Session, id: u32) -> u32 {
     let mut root = id;
     let mut seen = BTreeSet::new();
     while seen.insert(root) {
@@ -246,7 +245,17 @@ pub(super) fn resolve_comment(s: &mut Session, v: &Value) -> CmdResult {
             None => break,
         }
     }
-    for id in threads_of(s, [root]) {
+    root
+}
+
+/// Resolve or reopen the whole discussion, even when the target is a reply. A toggle uses
+/// the target's state, matching its Resolve/Reopen button even in a mixed-state file.
+pub(super) fn resolve_comment(s: &mut Session, v: &Value) -> CmdResult {
+    validate_comment_id(v)?;
+    let id = p::u64(v, "id").map(|x| x as u32).or_else(|| comment_at_caret(s)).ok_or_else(|| CmdError::Params("`id` required".into()))?;
+    let c = s.doc.comments.get(&id).ok_or_else(|| CmdError::Params("no such comment".into()))?;
+    let resolved = p::toggle(v, c.resolved)?;
+    for id in threads_of(s, [thread_root_id(s, id)]) {
         if let Some(c) = s.doc.comments.get_mut(&id) {
             c.resolved = resolved;
         }

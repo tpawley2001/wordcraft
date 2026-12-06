@@ -334,6 +334,15 @@ fn active_balloon(app: &mut WordApp, ui: &mut Ui, painter: &egui::Painter, ballo
         when(app, &mut child, *rid);
         crate::panes::comment_editor(app, &mut child, *rid, Some(font.clone()), false);
     }
+    // A resolved thread takes no reply until it is reopened (#8951); an open reply field closes,
+    // its draft kept.
+    let thread_resolved = {
+        let root = wordcraft_engine::cmd::review::thread_root_id(&app.session, id);
+        app.session.doc.comments.get(&root).is_some_and(|c| c.resolved)
+    };
+    if thread_resolved {
+        app.canvas.balloon_reply = false;
+    }
     if app.canvas.balloon_reply && crate::panes::reply_editor(app, &mut child, id, Some(font.clone()), focus) {
         app.canvas.balloon_reply = false;
     }
@@ -341,7 +350,7 @@ fn active_balloon(app: &mut WordApp, ui: &mut Ui, painter: &egui::Painter, ballo
     child.add_space(2.0);
     child.horizontal(|ui| {
         let button = |ui: &mut Ui, s: &str| ui.add(egui::Button::new(egui::RichText::new(s).font(small.clone())).small()).clicked();
-        reply = button(ui, tl!("Reply"));
+        reply = !thread_resolved && button(ui, tl!("Reply"));
         resolve = button(ui, if resolved { tl!("Reopen") } else { tl!("Resolve") });
         delete = button(ui, tl!("Delete"));
     });
