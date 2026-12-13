@@ -1799,7 +1799,10 @@ fn about_dialog(ui: &mut Ui, d: &mut Dialog, pirate_speak: bool) -> bool {
         3 => crate::language_packs::about_tab(ui),
         _ => {
             use crate::brand;
-            ui.label(egui::RichText::new(brand::APP_NAME).font(semibold(22.0)));
+            // Three clicks on the name open the Hillyard log (crate::eggs).
+            let name =
+                ui.add(egui::Label::new(egui::RichText::new(brand::APP_NAME).font(semibold(22.0))).selectable(false).sense(egui::Sense::click()));
+            let log_open = crate::eggs::about_click(ui.ctx(), name.clicked());
             let build = option_env!("WORDCRAFT_BUILD_SHA").map(|s| s.get(..8).unwrap_or(s)).unwrap_or(tl!("development build"));
             ui.label(crate::i18n::fmt(tl!("Version {version} ({build})"), &[("version", env!("CARGO_PKG_VERSION")), ("build", build)]));
             ui.label(crate::i18n::fmt(tl!("Part of {suite}."), &[("suite", brand::SUITE_NAME)]));
@@ -1812,6 +1815,13 @@ fn about_dialog(ui: &mut Ui, d: &mut Dialog, pirate_speak: bool) -> bool {
             ui.hyperlink_to(tl!("WordCraft source code"), brand::UPSTREAM_SOURCE);
             ui.add_space(6.0);
             ui.label(egui::RichText::new(tl!(brand::COPYRIGHT)).small().weak());
+            if log_open {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(crate::eggs::LOG_HEADING).font(semibold(16.0)));
+                for entry in crate::eggs::LOG {
+                    ui.label(entry);
+                }
+            }
         }
     }
     // One Close button: About has nothing to cancel.

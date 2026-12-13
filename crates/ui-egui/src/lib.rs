@@ -30,6 +30,8 @@ pub mod crop;
 pub mod desktop_theme;
 pub mod dialogs;
 pub mod documents;
+/// Hidden extras for the suite's home port, Hillyard (Jolly Roger Office).
+pub mod eggs;
 pub mod equation_tab;
 pub mod field_menu;
 /// The built-in file browser, for desktops without a system file dialog (#576).

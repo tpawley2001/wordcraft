@@ -568,6 +568,12 @@ fn handle_event(app: &mut WordApp, ctx: &egui::Context, e: egui::Event) {
                 // Typing with a text box selected types into it.
                 crate::objects::enter_text_box(app);
                 type_text(app, &t, false);
+                // Pirate speak: a status line for "Go Pirates" or "Hillyard" (the text is untouched).
+                if app.ui.pirate_speak
+                    && let Some(msg) = crate::eggs::typed(ctx, &t)
+                {
+                    app.status(msg);
+                }
             }
         }
         egui::Event::Ime(egui::ImeEvent::DeleteSurrounding { before_chars, after_chars }) => delete_surrounding(app, before_chars, after_chars),
