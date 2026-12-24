@@ -1,14 +1,15 @@
-//! Help › Check for Updates. This build has no self-updater: upstream's craft-update is not a
-//! dependency, so the app never contacts an update server and can never replace itself with an
-//! upstream build. The command only says so.
+//! Help › Check for Updates opens the suite launcher's update window (`suite_updates`), which
+//! updates all of Jolly Roger Office. The app has no updater of its own: upstream's craft-update is
+//! not a dependency, so it never contacts an update server and can never replace itself with an
+//! upstream build. Without the launcher the command says where new versions come from.
 
 use crate::WordApp;
 
-/// What Check for Updates shows.
+/// What Check for Updates shows when the launcher isn't there.
 pub(crate) fn message() -> String {
     crate::i18n::fmt(
-        tl!("Automatic updates are turned off. {app} never downloads updates; install new versions from {suite}."),
-        &[("app", crate::brand::APP_NAME), ("suite", crate::brand::SUITE_NAME)],
+        tl!("{app} is updated together with {suite}, which wasn't found beside it. Get the newest version from {page}."),
+        &[("app", crate::brand::APP_NAME), ("suite", crate::brand::SUITE_NAME), ("page", "hillyard-tech.com/jolly-roger")],
     )
 }
 
@@ -30,6 +31,11 @@ impl WordApp {
 }
 
 pub(crate) fn check(app: &mut WordApp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::suite_updates::open_update_window() {
+        app.status(crate::i18n::fmt(tl!("{suite} is checking for updates."), &[("suite", crate::brand::SUITE_NAME)]));
+        return;
+    }
     app.updates_rt.manual_window_open = true;
     app.status(message());
 }
@@ -69,6 +75,6 @@ mod tests {
             let text = std::fs::read_to_string(root.join(manifest)).unwrap();
             assert!(!text.contains("craft-update"), "{manifest} depends on craft-update");
         }
-        assert!(super::message().contains("never downloads"));
+        assert!(super::message().contains("hillyard-tech.com/jolly-roger"));
     }
 }

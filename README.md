@@ -18,8 +18,8 @@
 This is a local fork (branch `pirate`): eight colour themes shared with the rest of the suite
 (View › Interface Theme, or File › Options › General), our own name and icon,
 and light pirate flavour in the chrome only (File › Options › General › Pirate speak turns it
-off). Menus, commands, shortcuts and file formats are WordCraft's. The fork has no self-updater:
-it never downloads builds. The name, suite name, About text and links live in one place,
+off). Menus, commands, shortcuts and file formats are WordCraft's. Check for Updates opens
+the suite's start page, which updates all of Jolly Roger Office; the app itself downloads nothing. The name, suite name, About text and links live in one place,
 `crates/engine/src/brand.rs`.
 
 ## Why Captain's Log

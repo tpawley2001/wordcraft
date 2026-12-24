@@ -78,6 +78,8 @@ pub mod source_panes;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
 pub mod suite_themes;
+#[cfg(not(target_arch = "wasm32"))]
+mod suite_updates;
 pub mod system_clipboard;
 pub mod table_mouse;
 pub mod table_pen;
