@@ -849,6 +849,10 @@ fn main() -> eframe::Result {
                 app.replace_startup_document(doc);
             }
             app.watch_desktop_theme(&cc.egui_ctx);
+            if prefs_enabled() {
+                let ctx = cc.egui_ctx.clone();
+                app.follow_suite_theme(wordcraft_ui_egui::suite_themes::ThemeStore::user().map(|s| s.waking(move || ctx.request_repaint())));
+            }
             app.tell_about_font_downloads();
             if prefs_enabled()
                 && let Some(dir) = wordcraft_control_key::settings_dir()

@@ -1052,6 +1052,16 @@ impl WordApp {
                 }
                 json!({"theme": self.ui.theme.code(), "dark": self.ui_is_dark()})
             }
+            "ui.colorTheme" => {
+                // One of the suite's colour themes by id, for every app of the suite; no value reads it.
+                if let Some(v) = s("value") {
+                    match crate::suite_themes::ColorTheme::from_id(v) {
+                        Some(t) => self.pick_color_theme(t),
+                        None => return Some(Err(format!("unknown colour theme {v:?}; use {}", crate::suite_themes::ColorTheme::ids()))),
+                    }
+                }
+                json!({"colorTheme": self.ui.color_theme.id, "name": self.ui.color_theme.name})
+            }
             "ui.interfaceSize" => {
                 // `auto` (the display scale the system reports) or an absolute size in percent,
                 // 50–300 (clamped); no value reads it. `percent` in the result is the size the
@@ -1681,6 +1691,7 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.keytips"
             | "ui.dark"
             | "ui.theme"
+            | "ui.colorTheme"
             | "ui.interfaceSize"
             | "ui.animations"
             | "ui.language"

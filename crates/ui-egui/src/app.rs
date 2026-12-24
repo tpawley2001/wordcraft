@@ -147,6 +147,9 @@ impl WordApp {
             legacy_interface_size: None,
             // Inert until the app binary calls `watch_desktop_theme`.
             desktop_theme: desktop_theme::DesktopTheme::default(),
+            // None until the app binary calls `follow_suite_theme`.
+            #[cfg(not(target_arch = "wasm32"))]
+            theme_store: None,
             desktop_dark: None,
             applied_editing: None,
             system_animations: None,
@@ -319,9 +322,16 @@ impl WordApp {
             },
             other => other,
         };
-        if self.applied_theme != Some(effective) {
-            theme::apply(ctx, effective);
-            self.applied_theme = Some(effective);
+        self.read_suite_theme();
+        let wanted = (self.ui.color_theme, effective);
+        if self.applied_theme != Some(wanted) {
+            theme::apply_theme(ctx, wanted.0, wanted.1);
+            if self.applied_theme.replace(wanted).is_some() {
+                // Every window draws in the new colours, not only the one that asked.
+                for id in self.windows.viewport_ids() {
+                    ctx.request_repaint_of(id);
+                }
+            }
         }
         // Interface size (#475, #822): egui's zoom factor multiplies the display scale the system
         // reports (native pixels per point). Auto keeps that scale; a chosen size divides it back

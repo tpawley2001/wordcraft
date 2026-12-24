@@ -15,7 +15,8 @@
   <i>Based on <a href="https://github.com/storytold/wordcraft">WordCraft</a> by the ArtCraft team (MIT OR Apache-2.0).</i>
 </p>
 
-This is a local fork (branch `pirate`): a parchment-and-midnight-sea skin, our own name and icon,
+This is a local fork (branch `pirate`): eight colour themes shared with the rest of the suite
+(View › Interface Theme, or File › Options › General), our own name and icon,
 and light pirate flavour in the chrome only (File › Options › General › Pirate speak turns it
 off). Menus, commands, shortcuts and file formats are WordCraft's. The fork has no self-updater:
 it never downloads builds. The name, suite name, About text and links live in one place,

@@ -128,6 +128,32 @@ impl WordApp {
         self.desktop_theme = desktop_theme::DesktopTheme::start(move || ctx.request_repaint());
     }
 
+    /// Take the colour theme the suite's apps share from `store`, now and whenever one of them
+    /// changes it, and keep the one picked here in it. The desktop app calls this once at start-up,
+    /// after the preferences are loaded; tests and `ui_shot` never touch the person's own file.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn follow_suite_theme(&mut self, store: Option<crate::suite_themes::ThemeStore>) {
+        self.theme_store = store;
+        self.read_suite_theme();
+    }
+
+    /// The suite's colour theme, when another app has changed it.
+    pub(super) fn read_suite_theme(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(theme) = self.theme_store.as_mut().and_then(crate::suite_themes::ThemeStore::poll) {
+            self.ui.color_theme = theme;
+        }
+    }
+
+    /// Pick a colour theme, for this app and the rest of the suite.
+    pub(super) fn pick_color_theme(&mut self, theme: crate::suite_themes::ColorTheme) {
+        self.ui.color_theme = theme;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(Err(e)) = self.theme_store.as_mut().map(|s| s.save(theme)) {
+            log::warn!("{e}");
+        }
+    }
+
     /// Whether the interface theme setting currently resolves to dark (`System` asks the OS).
     pub fn ui_is_dark(&self) -> bool {
         self.ui.theme.is_dark(self.ctx.as_ref().and_then(|ctx| system_theme(ctx, self.desktop_dark)))

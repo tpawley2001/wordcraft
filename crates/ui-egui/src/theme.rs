@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
+use crate::suite_themes::{ColorTheme, Roles};
 use egui::{Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Rect, Stroke, Visuals};
 
-/// The app colour, brass (and its darker ink for brass text on parchment). The palette is
-/// PIRATE_SPEC.md's, shared by every Jolly Roger Office app.
+/// Parchment's app colour, brass (and its darker ink for brass text on parchment). These are
+/// PIRATE_SPEC.md's colours; the suite's other themes come from [`crate::suite_themes`].
 pub const APP_COLOR: Color32 = Color32::from_rgb(0xB8, 0x86, 0x0B);
 pub const APP_INK: Color32 = Color32::from_rgb(0x68, 0x4A, 0x00);
 /// Spec colours: parchment, ink, deep-sea navy, weathered wood, oxblood, bright brass.
@@ -360,12 +361,81 @@ pub struct Tokens {
     /// near-white in the dark one, as the system focus outline is, so it reads on the ribbon and
     /// on hover, pressed and checked fills, and never looks like a checked control's accent.
     pub focus: Color32,
+    /// The colour theme's roles, for [`Tokens::band`]; none for Parchment, whose colours are here.
+    roles: Option<&'static Roles>,
 }
 
 impl Tokens {
+    /// The default colour theme's light palette.
+    pub fn light() -> Self {
+        Tokens::of(ColorTheme::default(), false)
+    }
+
+    /// The default colour theme's dark palette.
+    pub fn dark() -> Self {
+        Tokens::of(ColorTheme::default(), true)
+    }
+
+    /// `theme`'s light or dark palette.
+    pub fn of(theme: ColorTheme, dark: bool) -> Self {
+        match (theme.is_parchment(), dark) {
+            (true, false) => Tokens::parchment(),
+            (true, true) => Tokens::midnight_sea(),
+            _ => Tokens::from_roles(theme.theme().roles(dark), dark),
+        }
+    }
+
+    /// A palette from a colour theme's roles. What is drawn on the page (guides, handles, find
+    /// highlights, author colours) is the same in every theme.
+    fn from_roles(r: &'static Roles, dark: bool) -> Self {
+        let c = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let either = |light: u32, night: u32| c(if dark { night } else { light });
+        let accent = c(r.accent);
+        Tokens {
+            dark,
+            title_bar: c(r.band),
+            ribbon: c(r.bg),
+            tab_strip: c(r.band),
+            canvas: c(r.canvas),
+            panel: c(r.panel),
+            border: c(r.divider),
+            border_strong: c(r.border),
+            text: c(r.text),
+            text_dim: c(r.muted),
+            text_disabled: c(r.disabled),
+            icon: c(r.text),
+            hover: c(r.hover),
+            pressed: c(r.pressed),
+            checked: c(r.checked),
+            accent,
+            accent_hover: c(r.accent_hover),
+            nav: c(r.band),
+            accent_text: c(r.accent_text),
+            on_accent: c(r.on_accent),
+            input: c(r.field),
+            input_border: c(r.field_border),
+            group_label: c(r.muted),
+            ruler: either(r.field, r.pressed),
+            ruler_margin: either(r.pressed, r.panel),
+            ruler_tick: c(r.muted),
+            status_bar: either(r.panel, r.band),
+            selection: Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 0x55),
+            page_shadow: Color32::from_black_alpha(if dark { 0x60 } else { 0x30 }),
+            balloon: either(r.field, r.panel),
+            markup_area: either(r.panel, r.canvas),
+            markup_edge: c(r.divider),
+            menu: either(r.field, r.panel),
+            red: c(r.danger),
+            // Lighter than Midnight Sea's: some themes' selected card is lighter.
+            resolved_text: either(0x155A37, 0x74D3A0),
+            roles: Some(r),
+            ..if dark { Tokens::midnight_sea() } else { Tokens::parchment() }
+        }
+    }
+
     /// "Parchment" (PIRATE_SPEC.md): parchment panels, ink text, brass accents, and a deep-sea navy
     /// band for the title bar and the ribbon tabs ([`Tokens::band`]).
-    pub fn light() -> Self {
+    fn parchment() -> Self {
         Tokens {
             dark: false,
             title_bar: NAVY,
@@ -433,11 +503,12 @@ impl Tokens {
             close_pressed: Color32::from_rgb(0xA6, 0x23, 0x16),
             on_close: Color32::WHITE,
             focus: Color32::from_rgb(0x1A, 0x1A, 0x1A),
+            roles: None,
         }
     }
 
     /// "Midnight Sea" (PIRATE_SPEC.md): dark sea panels, parchment text, bright brass accents.
-    pub fn dark() -> Self {
+    fn midnight_sea() -> Self {
         Tokens {
             dark: true,
             title_bar: SEA_RIBBON,
@@ -505,6 +576,7 @@ impl Tokens {
             close_pressed: Color32::from_rgb(0xB3, 0x30, 0x23),
             on_close: Color32::WHITE,
             focus: Color32::from_rgb(0xF2, 0xF2, 0xF2),
+            roles: None,
         }
     }
 
@@ -513,6 +585,9 @@ impl Tokens {
     /// controls' fills are shades of the band.
     pub fn band(self) -> Self {
         let mut t = self;
+        if let Some(r) = t.roles {
+            return t.themed_band(r);
+        }
         if t.dark {
             t.ribbon = Color32::from_rgb(0x12, 0x21, 0x2B);
             t.input = Color32::from_rgb(0x1A, 0x2D, 0x39);
@@ -540,12 +615,64 @@ impl Tokens {
         t
     }
 
+    /// [`Tokens::band`] for a theme with roles.
+    fn themed_band(self, r: &Roles) -> Self {
+        let c = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let (band, muted) = (c(r.band), c(r.band_muted));
+        Tokens {
+            text: c(r.band_text),
+            text_dim: muted,
+            text_disabled: band.lerp_to_gamma(muted, 0.6),
+            icon: c(r.band_text),
+            ribbon: c(r.band_hover),
+            input: c(r.band_hover),
+            hover: c(r.band_hover),
+            pressed: c(r.band_pressed),
+            checked: c(r.band_pressed),
+            border: band.lerp_to_gamma(muted, 0.35),
+            border_strong: band.lerp_to_gamma(muted, 0.55),
+            input_border: band.lerp_to_gamma(muted, 0.8),
+            accent_text: c(r.band_accent),
+            // The light theme's near-black ring vanishes on the band: near-white there, as the text is.
+            focus: Color32::from_rgb(0xF2, 0xF2, 0xF2),
+            ..self
+        }
+    }
+
     /// The palette for the current theme, or its [`Tokens::band`] variant while the title bar or
     /// the tab strip is being drawn ([`on_band`]).
     pub fn get(ctx: &egui::Context) -> Tokens {
-        let t = if ctx.global_style().visuals.dark_mode { Tokens::dark() } else { Tokens::light() };
+        let t = Tokens::of(installed_theme(ctx), ctx.global_style().visuals.dark_mode);
         if BAND.with(std::cell::Cell::get) > 0 { t.band() } else { t }
     }
+}
+
+/// Where the installed colour theme is kept in the egui context, for [`Tokens::get`].
+fn color_theme_id() -> egui::Id {
+    egui::Id::unique("wordcraft_color_theme")
+}
+
+/// The colour theme [`apply_theme`] installed last.
+pub fn installed_theme(ctx: &egui::Context) -> ColorTheme {
+    ctx.data(|d| d.get_temp(color_theme_id())).unwrap_or_default()
+}
+
+/// A menu row for a colour theme: a swatch of its band, background and accent, and its name. The
+/// name is a proper noun, so it isn't translated.
+pub fn color_theme_row(ui: &mut egui::Ui, theme: ColorTheme, chosen: bool) -> egui::Response {
+    let of = Tokens::of(theme, ui.visuals().dark_mode);
+    let edge = Tokens::get(ui.ctx()).border_strong;
+    // Room for the swatch before the name.
+    let button = egui::Button::selectable(chosen, format!("          {}", theme.name)).min_size(egui::vec2(200.0, 0.0));
+    let resp = ui.add(button);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, theme.name));
+    let swatch = Rect::from_min_size(egui::pos2(resp.rect.left() + 8.0, resp.rect.center().y - 6.0), egui::vec2(26.0, 12.0));
+    let third = |i: f32| Rect::from_min_size(swatch.min + egui::vec2(swatch.width() * i / 3.0, 0.0), egui::vec2(swatch.width() / 3.0, 12.0));
+    for (i, fill) in [(0.0, of.title_bar), (1.0, of.panel), (2.0, of.accent)] {
+        ui.painter().rect_filled(third(i), 0.0, fill);
+    }
+    ui.painter().rect_stroke(swatch, 0.0, Stroke::new(1.0, edge), egui::StrokeKind::Outside);
+    resp.on_hover_text(theme.about)
 }
 
 thread_local! {
@@ -1015,8 +1142,14 @@ fn tracked_job(text: &str, font: &FontId, tracking: f32, color: Color32) -> egui
 /// Setting a concrete theme for `System` would pin the native window too, and macOS then stops
 /// reporting appearance changes (#311).
 pub fn apply(ctx: &egui::Context, appearance: Appearance) {
-    ctx.set_visuals_of(egui::Theme::Light, visuals(&Tokens::light()));
-    ctx.set_visuals_of(egui::Theme::Dark, visuals(&Tokens::dark()));
+    apply_theme(ctx, ColorTheme::default(), appearance);
+}
+
+/// [`apply`] with a colour theme other than the default.
+pub fn apply_theme(ctx: &egui::Context, theme: ColorTheme, appearance: Appearance) {
+    ctx.data_mut(|d| d.insert_temp(color_theme_id(), theme));
+    ctx.set_visuals_of(egui::Theme::Light, visuals(&Tokens::of(theme, false)));
+    ctx.set_visuals_of(egui::Theme::Dark, visuals(&Tokens::of(theme, true)));
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
         s.spacing.button_padding = egui::vec2(8.0, 3.0);
@@ -1103,6 +1236,11 @@ mod tests {
 
     use super::{Animations, Appearance};
 
+    /// Every colour theme, light and dark.
+    fn every_palette() -> impl Iterator<Item = super::Tokens> {
+        super::ColorTheme::all().flat_map(|t| [super::Tokens::of(t, false), super::Tokens::of(t, true)])
+    }
+
     /// Ink of a line of interface text at 1.45x (a 145 % desktop) in `appearance`, drawn in the
     /// palette's text colour extremes (black on white, white on black) so the two compare.
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -1164,7 +1302,7 @@ mod tests {
     /// #1885: the ✕ on a window's close box reads on its hover and pressed reds in both themes.
     #[test]
     fn close_box_glyph_reads_on_its_reds() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             for (name, bg) in [("close_hover", t.close_hover), ("close_pressed", t.close_pressed)] {
                 let r = contrast(t.on_close, bg);
                 assert!(r >= 4.5, "dark={}: on_close on {name} is {r:.2}:1", t.dark);
@@ -1176,7 +1314,7 @@ mod tests {
     /// on the accent and on its hover shade, in both themes.
     #[test]
     fn on_accent_reads_on_the_accent() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             for (name, bg) in [("accent", t.accent), ("hover", t.accent_hover), ("band accent", t.band().accent)] {
                 let r = contrast(t.on_accent, bg);
                 assert!(r >= 4.5, "dark={}: on_accent on {name} is {r:.2}:1", t.dark);
@@ -1188,7 +1326,7 @@ mod tests {
     #[test]
     fn palettes_use_the_spec_colours() {
         use egui::Color32 as C;
-        let l = super::Tokens::light();
+        let l = super::Tokens::parchment();
         assert_eq!(l.ribbon, C::from_rgb(0xF4, 0xE9, 0xD0), "parchment");
         assert_eq!(l.panel, C::from_rgb(0xEA, 0xDB, 0xB8));
         assert_eq!(l.title_bar, C::from_rgb(0x1F, 0x3A, 0x4D), "deep sea navy band");
@@ -1199,7 +1337,7 @@ mod tests {
         assert_eq!(l.border_strong, C::from_rgb(0x8C, 0x6D, 0x46), "weathered wood");
         assert_eq!(l.selection, C::from_rgba_unmultiplied(0xC9, 0xA2, 0x27, 0x59), "#C9A227 at 35 %");
         assert_eq!(l.band().text, C::from_rgb(0xF4, 0xE9, 0xD0), "ribbon text");
-        let d = super::Tokens::dark();
+        let d = super::Tokens::midnight_sea();
         assert_eq!(d.canvas, C::from_rgb(0x0F, 0x1B, 0x24));
         assert_eq!(d.panel, C::from_rgb(0x16, 0x26, 0x2F));
         assert_eq!(d.title_bar, C::from_rgb(0x0A, 0x14, 0x1B));
@@ -1213,7 +1351,7 @@ mod tests {
     /// on, in both palettes and on the band.
     #[test]
     fn pirate_text_is_readable() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             for (bg_name, bg) in
                 [("ribbon", t.ribbon), ("panel", t.panel), ("menu", t.menu), ("input", t.input), ("status bar", t.status_bar), ("canvas", t.canvas)]
             {
@@ -1251,7 +1389,7 @@ mod tests {
     /// White text and icons on the File page's side bar reach 4.5:1 in both themes.
     #[test]
     fn the_file_sidebar_reads_in_both_themes() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             let r = contrast(egui::Color32::WHITE, t.nav);
             assert!(r >= 4.5, "dark={}: white on the sidebar is {r:.2}:1", t.dark);
         }
@@ -1260,7 +1398,7 @@ mod tests {
     /// #657: text field and combo outlines reach 3:1 against the field and everything it sits on.
     #[test]
     fn input_borders_reach_three_to_one() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             for (name, bg) in [("input", t.input), ("ribbon", t.ribbon), ("panel", t.panel), ("menu", t.menu)] {
                 let r = contrast(t.input_border, bg);
                 assert!(r >= 3.0, "dark={}: input_border on {name} is {r:.2}:1", t.dark);
@@ -1295,7 +1433,7 @@ mod tests {
                 }
             }
         }
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             let partner = crate::widgets::ring_partner(t.focus);
             for c in &colors {
                 let best = contrast(t.focus, *c).max(contrast(partner, *c));
@@ -1311,7 +1449,7 @@ mod tests {
     /// On the File page's side bar the ring is white, as its text is.
     #[test]
     fn the_focus_ring_reads_on_every_control_fill() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             let fills = [
                 ("ribbon", t.ribbon),
                 ("hover", t.hover),
@@ -1357,7 +1495,7 @@ mod tests {
     #[test]
     fn ruler_text_area_is_lighter_than_its_margins() {
         let lum = |c: egui::Color32| contrast(c, egui::Color32::BLACK);
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             assert!(lum(t.ruler) > lum(t.ruler_margin), "dark={}: ruler text area is darker than its margins", t.dark);
             let r = contrast(t.ruler_tick, t.ruler);
             assert!(r >= 4.5, "dark={}: ruler numbers on the text area are {r:.2}:1", t.dark);
@@ -1369,7 +1507,7 @@ mod tests {
     /// on the card, and the author stripes and borders 3:1 on the card and the markup area.
     #[test]
     fn comment_balloons_are_readable() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
+        for t in every_palette() {
             for (name, card) in [("card", t.balloon), ("selected card", t.checked)] {
                 for (what, fg) in [("text", t.text), ("dim text", t.text_dim), ("resolved label", t.resolved_text)] {
                     let r = contrast(fg, card);

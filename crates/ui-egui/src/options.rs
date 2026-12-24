@@ -250,6 +250,7 @@ fn flag(app: &mut WordApp, ui: &mut Ui, label: &str, key: &str, value: bool) {
 fn general(app: &mut WordApp, ui: &mut Ui) {
     section(ui, "Interface");
     theme_picker(app, ui);
+    color_theme_picker(app, ui);
     interface_size_picker(app, ui);
     ui.horizontal(|ui| {
         use wordcraft_engine::cmd::view::PaperColor;
@@ -1116,6 +1117,22 @@ fn theme_picker(app: &mut WordApp, ui: &mut Ui) {
             for a in Appearance::ALL {
                 if ui.selectable_label(app.ui.theme == a, tl!(a.label())).clicked() {
                     let _ = app.run("ui.theme", json!({"value": a.code()}));
+                }
+            }
+        });
+        combo.response.labelled_by(label.id);
+    });
+}
+
+/// Colour theme: the suite's, so picking one here also changes the start page and the other apps.
+fn color_theme_picker(app: &mut WordApp, ui: &mut Ui) {
+    use crate::suite_themes::ColorTheme;
+    ui.horizontal(|ui| {
+        let label = ui.label(tl!("Color theme:"));
+        let combo = craft_ui::ComboBox::from_id_salt("color_theme").selected_text(app.ui.color_theme.name).width(220.0).show_ui(ui, |ui| {
+            for t in ColorTheme::all() {
+                if crate::theme::color_theme_row(ui, t, app.ui.color_theme == t).clicked() {
+                    let _ = app.run("ui.colorTheme", json!({"value": t.id}));
                 }
             }
         });

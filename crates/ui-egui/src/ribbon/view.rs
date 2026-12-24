@@ -89,6 +89,14 @@ pub(super) fn view(app: &mut WordApp, ui: &mut Ui) {
                         ui.close();
                     }
                 }
+                ui.separator();
+                ui.label(egui::RichText::new(tl!("Color theme")).font(crate::theme::semibold(11.0)));
+                for t in crate::suite_themes::ColorTheme::all() {
+                    if crate::theme::color_theme_row(ui, t, app.ui.color_theme == t).clicked() {
+                        let _ = app.run("ui.colorTheme", json!({"value": t.id}));
+                        ui.close();
+                    }
+                }
             },
         );
     });

@@ -177,6 +177,8 @@ impl WordApp {
     pub(crate) fn swap_window(&mut self, w: &mut WindowUi) {
         let WordApp {
             // App-wide.
+            #[cfg(not(target_arch = "wasm32"))]
+                theme_store: _,
             session: _,
             services: _,
             printing: _,
@@ -296,6 +298,7 @@ impl WordApp {
         let UiState {
             // App-wide: preferences, recent lists, and the settings the session owns while
             // running.
+            color_theme: _,
             ribbon_collapsed: _,
             quick_access_toolbar: _,
             recent: _,

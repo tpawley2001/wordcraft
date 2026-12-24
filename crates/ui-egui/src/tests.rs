@@ -6888,6 +6888,34 @@ fn interface_theme_migrates_and_survives_a_restart() {
     assert_eq!((odd.theme, odd.tab.as_str()), (Appearance::System, "Insert"));
 }
 
+/// A colour theme recolours the interface at once, light and dark, is saved, and is shared with the
+/// suite's other apps through its `theme.json`.
+#[test]
+fn a_color_theme_applies_and_is_shared_with_the_suite() {
+    use crate::suite_themes::{ColorTheme, ThemeStore};
+    let dir = std::env::temp_dir().join(format!("wordcraft-color-theme-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let kraken = ColorTheme::from_id("kraken").unwrap();
+    ThemeStore::at(&dir).save(kraken).unwrap();
+    let ctx = egui::Context::default();
+    let mut a = app();
+    a.follow_suite_theme(Some(ThemeStore::at(&dir)));
+    assert_eq!(a.ui.color_theme, kraken, "the suite's choice wins");
+    a.run("ui.theme", json!({"value": "light"})).unwrap();
+    a.run("ui.colorTheme", json!({"value": "lagoon"})).unwrap();
+    let mut out = ctx.run_ui(Default::default(), |ui| a.logic(ui.ctx()));
+    out.textures_delta.clear();
+    let lagoon = ColorTheme::from_id("lagoon").unwrap();
+    assert_eq!(theme::Tokens::get(&ctx).ribbon, theme::Tokens::of(lagoon, false).ribbon);
+    for (slot, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
+        assert_eq!(ctx.style_of(slot).visuals.panel_fill, theme::Tokens::of(lagoon, dark).ribbon);
+    }
+    assert_eq!(ThemeStore::at(&dir).read_changed(), Some(lagoon));
+    assert!(a.run("ui.colorTheme", json!({"value": "mauve"})).is_err());
+    assert_eq!(serde_json::to_value(a.prefs()).unwrap()["colorTheme"], "lagoon");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// #1861: the registered Interface Theme command drives the same setting as Options:
 /// searchable in the registry, settable, toggling without a value, and surviving a restart.
 #[test]

@@ -77,6 +77,7 @@ pub mod shape_bar;
 pub mod source_panes;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
+pub mod suite_themes;
 pub mod system_clipboard;
 pub mod table_mouse;
 pub mod table_pen;
@@ -338,6 +339,9 @@ pub struct UiState {
     pub recent_fonts: Vec<String>,
     /// Interface theme: light, dark, or follow the OS appearance (#115).
     pub theme: theme::Appearance,
+    /// The interface's colour theme. The suite's shared choice ([`suite_themes::ThemeStore`]) wins
+    /// when there is one.
+    pub color_theme: suite_themes::ColorTheme,
     /// Interface size (#475, #822): Auto (the display scale the system reports) or an absolute
     /// size in percent. Junk saved values read as Auto; out-of-range ones are clamped to 50–300 %.
     #[serde(rename = "uiScale")]
@@ -599,6 +603,7 @@ impl Default for UiState {
             recent_colors: Vec::new(),
             recent_fonts: Vec::new(),
             theme: theme::Appearance::default(),
+            color_theme: suite_themes::ColorTheme::default(),
             interface_size: theme::InterfaceSize::default(),
             legacy_interface_size: None,
             animations: theme::Animations::default(),
@@ -915,8 +920,11 @@ pub struct WordApp {
     /// The Find query and result count [`WordApp::ensure_find_fonts`] last looked at.
     find_fonts_for: Option<(String, usize, u64)>,
     fonts_frames: u32,
-    /// The effective interface theme last installed in egui ([`theme::apply`]).
-    applied_theme: Option<theme::Appearance>,
+    /// The colour theme and effective appearance last installed in egui ([`theme::apply_theme`]).
+    applied_theme: Option<(suite_themes::ColorTheme, theme::Appearance)>,
+    /// The colour theme shared by the suite's apps; none until [`WordApp::follow_suite_theme`].
+    #[cfg(not(target_arch = "wasm32"))]
+    theme_store: Option<suite_themes::ThemeStore>,
     /// The display scale (native pixels per point) seen in the last frame, 1.0 before the first;
     /// `ui.interfaceSize` reports the size Auto draws at with it.
     native_scale: f32,
